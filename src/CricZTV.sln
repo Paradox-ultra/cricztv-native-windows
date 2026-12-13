@@ -1,0 +1,34 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CricZTV.Core", "CricZTV.Core\CricZTV.Core.csproj", "{DAB92560-456F-4558-9992-8763F5FF19C1}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CricZTV.App", "CricZTV.App\CricZTV.App.csproj", "{DE5CAB72-B567-4EDC-B2AD-4AAD775EB028}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CricZTV.Tests", "CricZTV.Tests\CricZTV.Tests.csproj", "{A5F56352-ABCE-4096-804D-953CC69D2501}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{DAB92560-456F-4558-9992-8763F5FF19C1}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{DAB92560-456F-4558-9992-8763F5FF19C1}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{DAB92560-456F-4558-9992-8763F5FF19C1}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{DAB92560-456F-4558-9992-8763F5FF19C1}.Release|Any CPU.Build.0 = Release|Any CPU
+		{DE5CAB72-B567-4EDC-B2AD-4AAD775EB028}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{DE5CAB72-B567-4EDC-B2AD-4AAD775EB028}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{DE5CAB72-B567-4EDC-B2AD-4AAD775EB028}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{DE5CAB72-B567-4EDC-B2AD-4AAD775EB028}.Release|Any CPU.Build.0 = Release|Any CPU
+		{A5F56352-ABCE-4096-804D-953CC69D2501}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{A5F56352-ABCE-4096-804D-953CC69D2501}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{A5F56352-ABCE-4096-804D-953CC69D2501}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{A5F56352-ABCE-4096-804D-953CC69D2501}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+EndGlobal

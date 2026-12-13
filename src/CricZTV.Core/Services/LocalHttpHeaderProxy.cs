@@ -26,7 +26,8 @@ public sealed class LocalHttpHeaderProxy : IDisposable
         string? UserAgent,
         string? Cookie,
         string? Referer,
-        string? Origin);
+        string? Origin,
+        IReadOnlyDictionary<string, string>? ExtraHeaders = null);
 
     public LocalHttpHeaderProxy()
     {
@@ -57,12 +58,16 @@ public sealed class LocalHttpHeaderProxy : IDisposable
             return parsed.BaseUrl;
         }
 
-        // Only proxy if Cookie/Origin/Referer/UserAgent are supplied and scheme is http(s)
+        // Only proxy if Cookie/Origin/Referer/UserAgent/ExtraHeaders are supplied and scheme is http(s)
+        var hasExtraHeaders = parsed.ExtraHeaders.Any(kv =>
+            !kv.Key.Equals("drmScheme", StringComparison.OrdinalIgnoreCase) &&
+            !kv.Key.Equals("drmLicense", StringComparison.OrdinalIgnoreCase));
         var needsProxy = (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps) &&
                          (!string.IsNullOrWhiteSpace(parsed.Cookie) ||
                           !string.IsNullOrWhiteSpace(parsed.Origin) ||
                           !string.IsNullOrWhiteSpace(parsed.Referer) ||
-                          !string.IsNullOrWhiteSpace(parsed.UserAgent));
+                          !string.IsNullOrWhiteSpace(parsed.UserAgent) ||
+                          hasExtraHeaders);
         if (!needsProxy)
         {
             return parsed.BaseUrl;
@@ -70,8 +75,13 @@ public sealed class LocalHttpHeaderProxy : IDisposable
 
         Start();
         var token = Guid.NewGuid().ToString("N");
-        _routes[token] = new ProxyTarget(uri, parsed.UserAgent, parsed.Cookie, parsed.Referer, parsed.Origin);
-        return $"http://127.0.0.1:{Port}/stream/{token}";
+        _routes[token] = new ProxyTarget(uri, parsed.UserAgent, parsed.Cookie, parsed.Referer, parsed.Origin, parsed.ExtraHeaders);
+        var suffix = uri.AbsolutePath.EndsWith(".mpd", StringComparison.OrdinalIgnoreCase)
+            ? "/manifest.mpd"
+            : uri.AbsolutePath.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase)
+                ? "/playlist.m3u8"
+                : string.Empty;
+        return $"http://127.0.0.1:{Port}/stream/{token}{suffix}";
     }
 
     private string RegisterChildUri(Uri childUri, ProxyTarget parent)
@@ -111,7 +121,10 @@ public sealed class LocalHttpHeaderProxy : IDisposable
                 return;
             }
 
-            var token = path[prefix.Length..].TrimEnd('/');
+            var remainder = path[prefix.Length..].TrimEnd('/');
+            var slashIdx = remainder.IndexOf('/');
+            var token = slashIdx >= 0 ? remainder[..slashIdx] : remainder;
+            var subPath = slashIdx >= 0 ? remainder[(slashIdx + 1)..] : string.Empty;
             if (!_routes.TryGetValue(token, out var target))
             {
                 ctx.Response.StatusCode = 404;
@@ -119,7 +132,18 @@ public sealed class LocalHttpHeaderProxy : IDisposable
                 return;
             }
 
-            using var req = new HttpRequestMessage(HttpMethod.Get, target.TargetUri);
+            var requestUri = target.TargetUri;
+            if (!string.IsNullOrEmpty(subPath) &&
+                !string.Equals(subPath, "manifest.mpd", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(subPath, "playlist.m3u8", StringComparison.OrdinalIgnoreCase))
+            {
+                if (Uri.TryCreate(target.TargetUri, subPath + ctx.Request.Url?.Query, out var childUri))
+                {
+                    requestUri = childUri;
+                }
+            }
+
+            using var req = new HttpRequestMessage(HttpMethod.Get, requestUri);
             if (!string.IsNullOrWhiteSpace(target.UserAgent))
                 req.Headers.TryAddWithoutValidation("User-Agent", target.UserAgent);
             if (!string.IsNullOrWhiteSpace(target.Cookie))
@@ -128,6 +152,17 @@ public sealed class LocalHttpHeaderProxy : IDisposable
                 req.Headers.TryAddWithoutValidation("Referer", target.Referer);
             if (!string.IsNullOrWhiteSpace(target.Origin))
                 req.Headers.TryAddWithoutValidation("Origin", target.Origin);
+            if (target.ExtraHeaders != null)
+            {
+                foreach (var kv in target.ExtraHeaders)
+                {
+                    if (!kv.Key.Equals("drmScheme", StringComparison.OrdinalIgnoreCase) &&
+                        !kv.Key.Equals("drmLicense", StringComparison.OrdinalIgnoreCase))
+                    {
+                        req.Headers.TryAddWithoutValidation(kv.Key, kv.Value);
+                    }
+                }
+            }
             if (!string.IsNullOrWhiteSpace(ctx.Request.Headers["Range"]))
                 req.Headers.TryAddWithoutValidation("Range", ctx.Request.Headers["Range"]);
 
@@ -138,17 +173,67 @@ public sealed class LocalHttpHeaderProxy : IDisposable
             if (!string.IsNullOrWhiteSpace(contentType))
                 ctx.Response.ContentType = contentType;
 
-            var isM3u8 = contentType.Contains("mpegurl", StringComparison.OrdinalIgnoreCase) ||
-                         target.TargetUri.AbsolutePath.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase);
+            var mayBeM3u8 = contentType.Contains("mpegurl", StringComparison.OrdinalIgnoreCase) ||
+                            requestUri.AbsolutePath.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase) ||
+                            (resp.Content.Headers.ContentLength.HasValue &&
+                             resp.Content.Headers.ContentLength.Value <= 2_097_152 &&
+                             contentType.Contains("text/", StringComparison.OrdinalIgnoreCase));
 
-            if (isM3u8 && resp.IsSuccessStatusCode)
+            if (mayBeM3u8 && resp.IsSuccessStatusCode)
             {
-                var text = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-                var effectiveBase = resp.RequestMessage?.RequestUri ?? target.TargetUri;
-                var rewritten = RewriteM3u8(text, effectiveBase, target);
-                var bytes = Encoding.UTF8.GetBytes(rewritten);
-                ctx.Response.ContentLength64 = bytes.Length;
-                await ctx.Response.OutputStream.WriteAsync(bytes, ct).ConfigureAwait(false);
+                var rawBytes = await resp.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
+                var preview = Encoding.UTF8.GetString(rawBytes, 0, Math.Min(32, rawBytes.Length)).TrimStart();
+                if (preview.StartsWith("#EXTM3U", StringComparison.Ordinal))
+                {
+                    var text = Encoding.UTF8.GetString(rawBytes);
+                    var effectiveBase = resp.RequestMessage?.RequestUri ?? requestUri;
+                    var rewritten = RewriteM3u8(text, effectiveBase, target);
+                    var outBytes = Encoding.UTF8.GetBytes(rewritten);
+                    ctx.Response.ContentType = "application/vnd.apple.mpegurl";
+                    ctx.Response.ContentLength64 = outBytes.Length;
+                    await ctx.Response.OutputStream.WriteAsync(outBytes, ct).ConfigureAwait(false);
+                }
+                else
+                {
+                    ctx.Response.ContentLength64 = rawBytes.Length;
+                    await ctx.Response.OutputStream.WriteAsync(rawBytes, ct).ConfigureAwait(false);
+                }
+            }
+            else if (resp.IsSuccessStatusCode && string.IsNullOrEmpty(subPath) && !contentType.Contains("video/", StringComparison.OrdinalIgnoreCase))
+            {
+                // Stream-peek first 64 bytes so extensionless M3U8s rewrite while infinite binary .ts streams never buffer infinitely
+                await using var stream = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+                var head = new byte[64];
+                var readHead = 0;
+                while (readHead < head.Length)
+                {
+                    var n = await stream.ReadAsync(head.AsMemory(readHead, head.Length - readHead), ct).ConfigureAwait(false);
+                    if (n <= 0) break;
+                    readHead += n;
+                }
+
+                var headStr = Encoding.UTF8.GetString(head, 0, readHead).TrimStart();
+                if (headStr.StartsWith("#EXTM3U", StringComparison.Ordinal))
+                {
+                    using var ms = new MemoryStream();
+                    ms.Write(head, 0, readHead);
+                    await stream.CopyToAsync(ms, 16384, ct).ConfigureAwait(false);
+                    var text = Encoding.UTF8.GetString(ms.ToArray());
+                    var effectiveBase = resp.RequestMessage?.RequestUri ?? requestUri;
+                    var rewritten = RewriteM3u8(text, effectiveBase, target);
+                    var outBytes = Encoding.UTF8.GetBytes(rewritten);
+                    ctx.Response.ContentType = "application/vnd.apple.mpegurl";
+                    ctx.Response.ContentLength64 = outBytes.Length;
+                    await ctx.Response.OutputStream.WriteAsync(outBytes, ct).ConfigureAwait(false);
+                }
+                else
+                {
+                    if (resp.Content.Headers.ContentLength.HasValue)
+                        ctx.Response.ContentLength64 = resp.Content.Headers.ContentLength.Value;
+                    if (readHead > 0)
+                        await ctx.Response.OutputStream.WriteAsync(head.AsMemory(0, readHead), ct).ConfigureAwait(false);
+                    await stream.CopyToAsync(ctx.Response.OutputStream, 65536, ct).ConfigureAwait(false);
+                }
             }
             else
             {

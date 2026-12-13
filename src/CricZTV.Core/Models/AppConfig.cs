@@ -5,9 +5,10 @@ namespace CricZTV.Core.Models;
 /// </summary>
 public sealed class AppConfig
 {
-    public const string DefaultApiHost = "https://hshshebegge.store/";
-    public const string DefaultTelegramUrl = "https://t.me/abbasitvteam";
-    public const string DefaultWebUrl = "https://cricztv.live";
+    public const string DefaultApiHost = "https://sueugeuisjetegejeid.shop/";
+    public const string LegacyFallbackApiHost = "https://hshshebegge.store/";
+    public const string DefaultTelegramUrl = "https://t.me/cricztvapp";
+    public const string DefaultWebUrl = "https://cricztv.site";
     public const string DefaultPlayerWatermark = "GetApp_cricztv.com";
     public const string AppVersionName = "7.0";
     public const int AppVersionCode = 7;
@@ -29,4 +30,17 @@ public sealed class AppConfig
     public string BannerAdActionUrl { get; set; } = string.Empty;
     public bool IsBackendConnected { get; set; }
     public string? BackendStatusMessage { get; set; }
+
+    public static string ResolveEndpointUrl(string apiHost, string endpointOrUrl)
+    {
+        if (string.IsNullOrWhiteSpace(endpointOrUrl)) return string.Empty;
+        var trimmed = endpointOrUrl.Trim();
+        if (trimmed.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        {
+            return trimmed;
+        }
+        var baseHost = string.IsNullOrWhiteSpace(apiHost) ? DefaultApiHost : apiHost.Trim();
+        return baseHost.TrimEnd('/') + "/" + trimmed.TrimStart('/');
+    }
 }

@@ -740,8 +740,8 @@
                                             CornerRadius="10" Margin="6" Padding="14" Cursor="Hand"
                                             MouseLeftButtonUp="HighlightCard_Click" Tag="{Binding}">
                                         <StackPanel>
-                                            <TextBlock Text="{Binding Title}" Foreground="{StaticResource WhiteBrush}"
-                                                       FontWeight="Bold" FontSize="13" />
+                                            <TextBlock Text="{Binding MatchSummary}" Foreground="{StaticResource WhiteBrush}"
+                                                       FontWeight="Bold" FontSize="13" TextTrimming="CharacterEllipsis" />
                                             <TextBlock Text="{Binding Date}" Foreground="{StaticResource AppColorBrush}"
                                                        FontSize="11" Margin="0,4,0,0" />
                                         </StackPanel>

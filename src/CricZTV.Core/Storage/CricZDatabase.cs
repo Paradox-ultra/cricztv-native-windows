@@ -122,10 +122,11 @@ public sealed class CricZDatabase
 
     public bool ToggleFavorite(ChannelItem channel)
     {
-        if (string.IsNullOrWhiteSpace(channel.StreamUrl)) return false;
-        if (IsFavorite(channel.StreamUrl))
+        var keyUrl = !string.IsNullOrWhiteSpace(channel.StreamUrl) ? channel.StreamUrl : channel.LinksEndpoint;
+        if (string.IsNullOrWhiteSpace(keyUrl)) return false;
+        if (IsFavorite(keyUrl))
         {
-            RemoveFavorite(channel.StreamUrl);
+            RemoveFavorite(keyUrl);
             channel.IsFavorite = false;
             return false;
         }
@@ -138,7 +139,7 @@ public sealed class CricZDatabase
             """;
         cmd.Parameters.AddWithValue("$name", channel.Name);
         cmd.Parameters.AddWithValue("$logo", channel.LogoUrl ?? string.Empty);
-        cmd.Parameters.AddWithValue("$url", channel.StreamUrl);
+        cmd.Parameters.AddWithValue("$url", keyUrl);
         cmd.Parameters.AddWithValue("$cat", channel.CategoryName ?? string.Empty);
         cmd.Parameters.AddWithValue("$grp", channel.GroupTitle ?? "All");
         cmd.Parameters.AddWithValue("$links", JsonSerializer.Serialize(channel.LinkNames ?? new List<string>()));
@@ -299,42 +300,66 @@ public sealed class CricZDatabase
     public AppSettings LoadSettings()
     {
         var settings = new AppSettings();
+        var migrateLegacyHost = false;
         using var conn = Open();
-        using var cmd = conn.CreateCommand();
-        cmd.CommandText = "SELECT key, value FROM app_settings;";
-        using var reader = cmd.ExecuteReader();
-        while (reader.Read())
+        using (var cmd = conn.CreateCommand())
         {
-            var k = reader.GetString(0);
-            var v = reader.GetString(1);
-            switch (k)
+            cmd.CommandText = "SELECT key, value FROM app_settings;";
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
             {
-                case "api_host":
-                    if (!string.IsNullOrWhiteSpace(v)) settings.ApiHost = v;
-                    break;
-                case "force_low_quality":
-                    settings.ForceLowQuality = bool.TryParse(v, out var flq) && flq;
-                    break;
-                case "floating_player_enabled":
-                    settings.FloatingPlayerEnabled = bool.TryParse(v, out var fpe) && fpe;
-                    break;
-                case "multi_floating_max":
-                    if (int.TryParse(v, out var mfm)) settings.MultiFloatingMax = Math.Clamp(mfm, 1, 5);
-                    break;
-                case "tv_navigation_mode":
-                    settings.TvNavigationMode = bool.TryParse(v, out var tv) && tv;
-                    break;
-                case "volume":
-                    if (int.TryParse(v, out var vol)) settings.Volume = Math.Clamp(vol, 0, 100);
-                    break;
-                case "resize_mode":
-                    if (Enum.TryParse<VideoResizeMode>(v, out var rm)) settings.ResizeMode = rm;
-                    break;
-                case "custom_feed_url":
-                    settings.CustomFeedUrl = v;
-                    break;
+                var k = reader.GetString(0);
+                var v = reader.GetString(1);
+                switch (k)
+                {
+                    case "api_host":
+                        if (!string.IsNullOrWhiteSpace(v))
+                        {
+                            var normalized = v.TrimEnd('/') + "/";
+                            if (string.Equals(normalized, AppConfig.LegacyFallbackApiHost, StringComparison.OrdinalIgnoreCase))
+                            {
+                                settings.ApiHost = AppConfig.DefaultApiHost;
+                                migrateLegacyHost = true;
+                            }
+                            else
+                            {
+                                settings.ApiHost = v;
+                            }
+                        }
+                        break;
+                    case "force_low_quality":
+                        settings.ForceLowQuality = bool.TryParse(v, out var flq) && flq;
+                        break;
+                    case "floating_player_enabled":
+                        settings.FloatingPlayerEnabled = bool.TryParse(v, out var fpe) && fpe;
+                        break;
+                    case "multi_floating_max":
+                        if (int.TryParse(v, out var mfm)) settings.MultiFloatingMax = Math.Clamp(mfm, 1, 5);
+                        break;
+                    case "tv_navigation_mode":
+                        settings.TvNavigationMode = bool.TryParse(v, out var tv) && tv;
+                        break;
+                    case "volume":
+                        if (int.TryParse(v, out var vol)) settings.Volume = Math.Clamp(vol, 0, 100);
+                        break;
+                    case "resize_mode":
+                        if (Enum.TryParse<VideoResizeMode>(v, out var rm)) settings.ResizeMode = rm;
+                        break;
+                    case "custom_feed_url":
+                        settings.CustomFeedUrl = v;
+                        break;
+                }
             }
         }
+
+        if (migrateLegacyHost)
+        {
+            using var updateCmd = conn.CreateCommand();
+            updateCmd.CommandText = "INSERT OR REPLACE INTO app_settings (key, value) VALUES ('api_host', $v);";
+            updateCmd.Parameters.AddWithValue("$v", AppConfig.DefaultApiHost);
+            updateCmd.ExecuteNonQuery();
+        }
+
         return settings;
     }
 

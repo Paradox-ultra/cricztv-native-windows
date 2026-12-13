@@ -26,7 +26,7 @@ jobs:
         run: dotnet build src/CricZTV.sln -c Release
 
       - name: Run Automated Tests
-        run: dotnet test src/CricZTV.sln -c Release --no-build --verbosity normal
+        run: dotnet test src/CricZTV.sln -c Release --no-build --filter "Category!=Live" --verbosity normal
 
       - name: Publish Standalone Windows x64 EXE
         run: >
@@ -44,7 +44,7 @@ jobs:
           dotnet publish src/CricZTV.App/CricZTV.App.csproj -c Release -r win-x64 --self-contained true -o dist/msi-stage
           $pubDir = (Resolve-Path dist/msi-stage).Path
           $iconPath = (Resolve-Path src/CricZTV.App/Assets/app.ico).Path
-          wix build installer/CricZTV.wxs -arch x64 -d "PublishDir=$pubDir" -d "IconPath=$iconPath" -o dist/CricZTV-7.0.0-win-x64.msi
+          wix build installer/CricZTV.wxs -arch x64 -d "PublishDir=$pubDir" -d "IconPath=$iconPath" -o dist/CricZTV-7.0.1-win-x64.msi
 
       - name: Upload Windows x64 Artifacts
         uses: actions/upload-artifact@v4
@@ -52,4 +52,4 @@ jobs:
           name: cricztv-windows-x64
           path: |
             dist/standalone-win-x64/CricZTV.exe
-            dist/CricZTV-7.0.0-win-x64.msi
+            dist/CricZTV-7.0.1-win-x64.msi

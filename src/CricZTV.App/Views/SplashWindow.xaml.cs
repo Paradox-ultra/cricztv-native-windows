@@ -26,8 +26,10 @@ public partial class SplashWindow : Window
 
         var apiHost = App.CurrentApp.Settings.ApiHost;
         var targetUrl = !string.IsNullOrWhiteSpace(App.CurrentApp.Settings.CustomFeedUrl)
-            ? App.CurrentApp.Settings.CustomFeedUrl
-            : apiHost;
+            ? App.CurrentApp.Settings.CustomFeedUrl.Trim()
+            : apiHost.EndsWith(".txt", StringComparison.OrdinalIgnoreCase) || apiHost.EndsWith(".json", StringComparison.OrdinalIgnoreCase)
+                ? apiHost
+                : AppConfig.ResolveEndpointUrl(apiHost, "app.txt");
 
         StatusLabel.Text = $"Connecting to {targetUrl} ...";
 

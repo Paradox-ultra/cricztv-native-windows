@@ -24,7 +24,7 @@ public partial class App : Application
         base.OnStartup(e);
 
         Database = new CricZDatabase();
-        FeedClient = new FeedClient(timeout: TimeSpan.FromSeconds(6));
+        FeedClient = new FeedClient(timeout: TimeSpan.FromSeconds(12));
         XtreamClient = new XtreamClient(FeedClient);
         PlayerEngine = new PlayerEngineService();
         Settings = Database.LoadSettings();
@@ -67,7 +67,8 @@ public partial class App : Application
         string streamUrl,
         IReadOnlyList<string>? linkNames = null,
         LiveEventItem? eventContext = null,
-        IReadOnlyList<ChannelItem>? relatedChannels = null)
+        IReadOnlyList<ChannelItem>? relatedChannels = null,
+        IReadOnlyList<StreamLinkItem>? linkItems = null)
     {
         if (Settings.FloatingPlayerEnabled)
         {
@@ -75,7 +76,7 @@ public partial class App : Application
             return;
         }
 
-        var player = new PlayerWindow(title, streamUrl, linkNames, eventContext, relatedChannels);
+        var player = new PlayerWindow(title, streamUrl, linkNames, eventContext, relatedChannels, linkItems);
         player.Show();
     }
 

@@ -181,6 +181,48 @@ public class StorageAndNetworkTests
     }
 
     [Fact]
+    public async Task LocalHttpHeaderProxy_RewritesExtensionlessExtm3uPlaylist()
+    {
+        using var upstream = new HttpListener();
+        var port = GetFreePort();
+        upstream.Prefixes.Add($"http://127.0.0.1:{port}/");
+        upstream.Start();
+
+        var serverTask = Task.Run(async () =>
+        {
+            for (var i = 0; i < 2; i++)
+            {
+                var ctx = await upstream.GetContextAsync();
+                if (ctx.Request.Url!.AbsolutePath == "/worker-feed")
+                {
+                    var bytes = Encoding.UTF8.GetBytes("#EXTM3U\n#EXTINF:4,\nchunk_1.ts\n");
+                    ctx.Response.ContentType = "application/octet-stream";
+                    await ctx.Response.OutputStream.WriteAsync(bytes);
+                }
+                else
+                {
+                    var bytes = Encoding.UTF8.GetBytes("CHUNK1_DATA");
+                    ctx.Response.ContentType = "video/mp2t";
+                    await ctx.Response.OutputStream.WriteAsync(bytes);
+                }
+                ctx.Response.Close();
+            }
+        });
+
+        using var proxy = new LocalHttpHeaderProxy();
+        var parsed = StreamHeaderParser.ParsePipeUrl($"http://127.0.0.1:{port}/worker-feed|user-agent=WorkerAgent/1.0");
+        var proxiedUrl = proxy.RegisterStream(parsed);
+
+        using var http = new HttpClient();
+        var m3u8Text = await http.GetStringAsync(proxiedUrl);
+        Assert.Contains($"http://127.0.0.1:{proxy.Port}/stream/", m3u8Text);
+
+        var chunkUrl = m3u8Text.Split('\n', StringSplitOptions.RemoveEmptyEntries).Last().Trim();
+        Assert.Equal("CHUNK1_DATA", await http.GetStringAsync(chunkUrl));
+        await serverTask;
+    }
+
+    [Fact]
     public async Task XtreamClient_ParsesCategoriesAndLiveStreamsFromServer()
     {
         using var server = new HttpListener();
@@ -221,6 +263,55 @@ public class StorageAndNetworkTests
         Assert.Equal("Willow HD", res.Data.Channels[0].Name);
         Assert.Equal("Cricket", res.Data.Channels[0].GroupTitle);
         Assert.Equal($"http://127.0.0.1:{port}/live/demo/secret/555.ts", res.Data.Channels[0].StreamUrl);
+    }
+
+    [Fact]
+    public void Database_MigratesLegacyOfflineApiHostOnLoad()
+    {
+        var dbPath = Path.Combine(Path.GetTempPath(), $"cricztv_mig_{Guid.NewGuid():N}.db");
+        try
+        {
+            var db1 = new CricZDatabase(dbPath);
+            db1.SaveSettings(new AppSettings { ApiHost = AppConfig.LegacyFallbackApiHost });
+
+            var db2 = new CricZDatabase(dbPath);
+            var migrated = db2.LoadSettings();
+            Assert.Equal(AppConfig.DefaultApiHost, migrated.ApiHost);
+
+            var db3 = new CricZDatabase(dbPath);
+            Assert.Equal(AppConfig.DefaultApiHost, db3.LoadSettings().ApiHost);
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            if (File.Exists(dbPath)) File.Delete(dbPath);
+        }
+    }
+
+    [Fact]
+    public void Database_TogglesFavoriteUsingLinksEndpointFallback()
+    {
+        var dbPath = Path.Combine(Path.GetTempPath(), $"cricztv_fav_{Guid.NewGuid():N}.db");
+        try
+        {
+            var db = new CricZDatabase(dbPath);
+            var sportsCh = new ChannelItem
+            {
+                Name = "TNT Sports",
+                LinksEndpoint = "pro/tnt.txt",
+                CategoryName = "Sports"
+            };
+            Assert.True(db.ToggleFavorite(sportsCh));
+            Assert.True(db.IsFavorite("pro/tnt.txt"));
+            var favs = db.GetFavorites();
+            Assert.Single(favs);
+            Assert.Equal("pro/tnt.txt", favs[0].StreamUrl);
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            if (File.Exists(dbPath)) File.Delete(dbPath);
+        }
     }
 
     private static int GetFreePort()

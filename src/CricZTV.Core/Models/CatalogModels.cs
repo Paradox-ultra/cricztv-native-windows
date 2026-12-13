@@ -19,9 +19,12 @@ public sealed class ChannelItem
     public string Name { get; set; } = string.Empty;
     public string LogoUrl { get; set; } = string.Empty;
     public string StreamUrl { get; set; } = string.Empty;
+    public string LinksEndpoint { get; set; } = string.Empty;
+    public bool IsPlaylist { get; set; }
     public string CategoryName { get; set; } = string.Empty;
     public string GroupTitle { get; set; } = "All";
     public List<string> LinkNames { get; set; } = new();
+    public List<StreamLinkItem> LinkObjects { get; set; } = new();
     public bool IsFavorite { get; set; }
 }
 
@@ -51,8 +54,16 @@ public sealed class HighlightItem
     public string TeamAFlagUrl { get; set; } = string.Empty;
     public string TeamBFlagUrl { get; set; } = string.Empty;
     public string StreamUrl { get; set; } = string.Empty;
+    public string LinksEndpoint { get; set; } = string.Empty;
     public string Date { get; set; } = string.Empty;
+    public string Time { get; set; } = string.Empty;
     public List<string> LinkNames { get; set; } = new();
+
+    public string MatchSummary => string.IsNullOrWhiteSpace(TeamAName)
+        ? Title
+        : string.IsNullOrWhiteSpace(TeamBName)
+            ? $"{Title} • {TeamAName}"
+            : $"{Title} • {TeamAName} vs {TeamBName}";
 }
 
 /// <summary>
@@ -68,7 +79,16 @@ public sealed class StreamLinkItem
     public string? Origin { get; set; }
     public int DrmType { get; set; } // 0 = ClearKey, 1 = Widevine, 2 = PlayReady
     public string? DrmLicense { get; set; }
+    public string? TokenApi { get; set; }
+    public string LinkTag { get; set; } = string.Empty;
+    public string ColorHex { get; set; } = "#08C7D6";
     public bool UseHeaders { get; set; }
+
+    public string DisplayLabel => string.IsNullOrWhiteSpace(LinkTag)
+        ? Label
+        : $"{Label} [{LinkTag}]";
+
+    public override string ToString() => DisplayLabel;
 }
 
 /// <summary>

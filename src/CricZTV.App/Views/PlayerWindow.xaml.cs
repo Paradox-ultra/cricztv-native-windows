@@ -10,12 +10,13 @@ using LibVLCSharp.Shared;
 
 namespace CricZTV.App.Views;
 
-public sealed record LinkSwitchItem(string Label, string Url);
+public sealed record LinkSwitchItem(string Label, string Url, string? DrmLicense = null);
 
 public partial class PlayerWindow : Window
 {
     private string _title;
     private string _currentUrl;
+    private string? _currentDrmLicense;
     private readonly LiveEventItem? _eventContext;
     private readonly IReadOnlyList<ChannelItem>? _relatedChannels;
 
@@ -39,7 +40,8 @@ public partial class PlayerWindow : Window
         string streamUrl,
         IReadOnlyList<string>? linkNames = null,
         LiveEventItem? eventContext = null,
-        IReadOnlyList<ChannelItem>? relatedChannels = null)
+        IReadOnlyList<ChannelItem>? relatedChannels = null,
+        IReadOnlyList<StreamLinkItem>? linkItems = null)
     {
         InitializeComponent();
         _title = title;
@@ -53,7 +55,13 @@ public partial class PlayerWindow : Window
         WatermarkText.Text = App.CurrentApp.Config.PlayerText;
         VolumeSlider.Value = App.CurrentApp.Settings.Volume;
 
-        SetupDetails(linkNames);
+        if (linkItems != null)
+        {
+            var matched = linkItems.FirstOrDefault(l => string.Equals(l.Url, streamUrl, StringComparison.Ordinal));
+            _currentDrmLicense = matched?.DrmLicense;
+        }
+
+        SetupDetails(linkNames, linkItems);
 
         _uiTimer.Tick += UiTimer_Tick;
         _hideControlsTimer.Tick += (_, _) =>
@@ -67,9 +75,15 @@ public partial class PlayerWindow : Window
         Closed += PlayerWindow_Closed;
     }
 
-    private async void SetupDetails(IReadOnlyList<string>? linkNames)
+    private async void SetupDetails(IReadOnlyList<string>? linkNames, IReadOnlyList<StreamLinkItem>? linkItems)
     {
-        if (linkNames != null && linkNames.Count > 1)
+        if (linkItems != null && linkItems.Count > 1)
+        {
+            var items = linkItems.Select(l => new LinkSwitchItem(l.DisplayLabel, l.Url, l.DrmLicense)).ToList();
+            LinksControl.ItemsSource = items;
+            LinksControl.Visibility = Visibility.Visible;
+        }
+        else if (linkNames != null && linkNames.Count > 1)
         {
             var items = new List<LinkSwitchItem>();
             for (var i = 0; i < linkNames.Count; i++)
@@ -108,7 +122,10 @@ public partial class PlayerWindow : Window
 
         if (_relatedChannels != null && _relatedChannels.Count > 0)
         {
-            var filtered = _relatedChannels.Where(c => !string.Equals(c.StreamUrl, _currentUrl, StringComparison.Ordinal)).Take(20).ToList();
+            var filtered = _relatedChannels
+                .Where(c => !string.Equals(c.Name, _title, StringComparison.OrdinalIgnoreCase))
+                .Take(20)
+                .ToList();
             if (filtered.Count > 0)
             {
                 RelatedList.ItemsSource = filtered;
@@ -151,7 +168,7 @@ public partial class PlayerWindow : Window
 
             _mediaPlayer.EncounteredError += (_, _) => Dispatcher.Invoke(() =>
             {
-                if (_retryCount < 3)
+                if (_retryCount < 2)
                 {
                     _retryCount++;
                     LoadAndPlay(_currentUrl);
@@ -159,7 +176,14 @@ public partial class PlayerWindow : Window
                 }
 
                 BufferingPanel.Visibility = Visibility.Collapsed;
-                ErrorReasonText.Text = $"Unable to play stream:\n{_currentUrl}\n\nVerify the URL, HTTP headers, or network connection.";
+                var isCencDrm = !string.IsNullOrWhiteSpace(_currentDrmLicense) ||
+                                _currentUrl.Contains("drmScheme=", StringComparison.OrdinalIgnoreCase) ||
+                                _currentUrl.Contains("drmLicense=", StringComparison.OrdinalIgnoreCase) ||
+                                _currentUrl.Contains("cenc.mpd", StringComparison.OrdinalIgnoreCase);
+
+                ErrorReasonText.Text = isCencDrm
+                    ? "Unable to decrypt MPEG-DASH CENC DRM stream (ClearKey/Widevine) in LibVLC 3.x.\nTry selecting another non-DRM link above (e.g. HLS .m3u8) or an M3U category channel."
+                    : $"Unable to play stream:\n{_currentUrl}\n\nVerify the URL, HTTP headers, or network connection.";
                 ErrorPanel.Visibility = Visibility.Visible;
             });
 
@@ -479,11 +503,12 @@ public partial class PlayerWindow : Window
         if (sender is Button btn && btn.Tag is LinkSwitchItem item)
         {
             _retryCount = 0;
+            _currentDrmLicense = item.DrmLicense;
             LoadAndPlay(item.Url);
         }
     }
 
-    private void RelatedList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private async void RelatedList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (RelatedList.SelectedItem is ChannelItem ch)
         {
@@ -491,7 +516,34 @@ public partial class PlayerWindow : Window
             PlayerTitleText.Text = ch.Name;
             TeamAText.Text = ch.Name;
             _retryCount = 0;
-            LoadAndPlay(ch.StreamUrl);
+            _currentDrmLicense = null;
+
+            var url = ch.StreamUrl;
+            if (string.IsNullOrWhiteSpace(url) && !string.IsNullOrWhiteSpace(ch.LinksEndpoint))
+            {
+                var endpoint = CricZTV.Core.Models.AppConfig.ResolveEndpointUrl(App.CurrentApp.Settings.ApiHost, ch.LinksEndpoint);
+                var resp = await App.CurrentApp.FeedClient.GetTextAsync(endpoint);
+                if (resp.IsSuccess && !string.IsNullOrWhiteSpace(resp.Data))
+                {
+                    var links = CricZTV.Core.Parsers.JsonFeedParser.ParseStreamLinks(resp.Data);
+                    if (links.Count > 0)
+                    {
+                        url = links[0].Url;
+                        _currentDrmLicense = links[0].DrmLicense;
+                        if (links.Count > 1)
+                        {
+                            LinksControl.ItemsSource = links.Select(l => new LinkSwitchItem(l.DisplayLabel, l.Url, l.DrmLicense)).ToList();
+                            LinksControl.Visibility = Visibility.Visible;
+                        }
+                        else
+                        {
+                            LinksControl.Visibility = Visibility.Collapsed;
+                        }
+                    }
+                }
+            }
+
+            LoadAndPlay(url);
         }
     }
 

@@ -22,6 +22,7 @@ public sealed class LiveEventItem
     public string TeamAFlagUrl { get; set; } = string.Empty;
     public string TeamBFlagUrl { get; set; } = string.Empty;
     public string StreamUrl { get; set; } = string.Empty;
+    public string LinksEndpoint { get; set; } = string.Empty;
     public string StartDate { get; set; } = string.Empty; // dd/MM/yyyy
     public string StartTime { get; set; } = string.Empty; // HH:mm:ss
     public string? EndDate { get; set; }

@@ -44,7 +44,7 @@ public partial class SettingsDialogsWindow : Window
             case SettingsDialogKind.BackendFeed:
                 DialogTitle.Text = "Backend & Feed Configuration";
                 Title = "Backend & Feed Settings";
-                DialogDescription.Text = "Configure the CricZ-compatible API host or a custom JSON feed endpoint. Note: the original APK's default endpoint (hshshebegge.store) is currently offline and proprietary paths are encrypted inside libaarvik.so.";
+                DialogDescription.Text = "Configure the CricZ API host or a custom feed endpoint. Default live host: sueugeuisjetegejeid.shop (recovered from Firebase Remote Config).";
                 BackendPanel.Visibility = Visibility.Visible;
                 ApiHostBox.Text = settings.ApiHost;
                 CustomFeedBox.Text = settings.CustomFeedUrl ?? string.Empty;

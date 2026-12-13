@@ -4,7 +4,7 @@ using CricZTV.Core.Models;
 namespace CricZTV.Core.Parsers;
 
 /// <summary>
-/// Parses CricZ-compatible JSON feeds (config, categories, event_cats, events, channels, highlights, links).
+/// Parses CricZ-compatible JSON feeds (app.txt, categories.txt, event_cats.txt, events.txt, channels/*.txt, highlights.txt, pro/*.txt).
 /// Supports both direct JSON objects and the Android APK's nested stringified JSON field pattern.
 /// </summary>
 public static class JsonFeedParser
@@ -16,6 +16,9 @@ public static class JsonFeedParser
             ? doc.RootElement[0]
             : doc.RootElement;
 
+        var telegramUrl = GetString(root, "telegram_url", AppConfig.DefaultTelegramUrl);
+        var message = GetString(root, "message", GetString(root, "message_text"));
+
         var cfg = new AppConfig
         {
             ApiHost = apiHost,
@@ -23,11 +26,11 @@ public static class JsonFeedParser
             RemoteAppVersion = GetInt(root, "app_version", AppConfig.AppVersionCode),
             SupportedVersionsCsv = GetString(root, "app_versions", "7"),
             DownloadUrl = GetString(root, "download_url"),
-            TelegramUrl = GetString(root, "telegram_url", AppConfig.DefaultTelegramUrl),
-            DownloadTelegramUrl = GetString(root, "download_tg", AppConfig.DefaultTelegramUrl),
+            TelegramUrl = telegramUrl,
+            DownloadTelegramUrl = GetString(root, "download_tg", telegramUrl),
             WebUrl = GetString(root, "web_url", AppConfig.DefaultWebUrl),
-            MessageBanner = GetString(root, "message_text"),
-            MessageUrl = GetString(root, "message_url", AppConfig.DefaultTelegramUrl),
+            MessageBanner = message,
+            MessageUrl = GetString(root, "message_url", telegramUrl),
             PlayerText = GetString(root, "player_text", AppConfig.DefaultPlayerWatermark),
             FootballLiveUrl = GetString(root, "foot_live_url"),
             CricketLiveUrl = GetString(root, "cric_live_url"),
@@ -49,15 +52,15 @@ public static class JsonFeedParser
             if (!TryUnwrapObject(element, out var obj)) continue;
             if (!GetBool(obj, "visible", true) || !GetBool(obj, "status", true)) continue;
 
-            var name = GetString(obj, "name", GetString(obj, "title"));
+            var name = GetString(obj, "name", GetString(obj, "title")).Trim();
             if (name.StartsWith("psp_", StringComparison.Ordinal))
                 name = name[4..];
 
             items.Add(new CategoryItem
             {
                 Name = name,
-                ImageUrl = GetString(obj, "image", GetString(obj, "logo")),
-                EndpointOrUrl = GetString(obj, "url", GetString(obj, "slug")),
+                ImageUrl = GetString(obj, "logo", GetString(obj, "image")),
+                EndpointOrUrl = GetString(obj, "api", GetString(obj, "url", GetString(obj, "slug"))),
                 SourceType = GetString(obj, "type", "json")
             });
         }
@@ -93,20 +96,21 @@ public static class JsonFeedParser
 
             items.Add(new LiveEventItem
             {
-                Sport = GetString(obj, "sport", GetString(obj, "category")),
-                Title = GetString(obj, "title", GetString(obj, "event_name")).Trim(),
-                EventLogoUrl = GetString(obj, "event_logo", GetString(obj, "logo")),
-                TeamAName = GetString(obj, "teamA", GetString(obj, "team_a")),
-                TeamBName = GetString(obj, "teamB", GetString(obj, "team_b")),
+                Sport = GetString(obj, "category", GetString(obj, "sport")).Trim(),
+                Title = GetString(obj, "eventName", GetString(obj, "event_name", GetString(obj, "title"))).Trim(),
+                EventLogoUrl = GetString(obj, "eventLogo", GetString(obj, "event_logo", GetString(obj, "logo"))),
+                TeamAName = GetString(obj, "teamAName", GetString(obj, "teamA", GetString(obj, "team_a"))).Trim(),
+                TeamBName = GetString(obj, "teamBName", GetString(obj, "teamB", GetString(obj, "team_b"))).Trim(),
                 TeamAFlagUrl = GetString(obj, "teamAFlag", GetString(obj, "team_a_flag")),
                 TeamBFlagUrl = GetString(obj, "teamBFlag", GetString(obj, "team_b_flag")),
                 StreamUrl = GetString(obj, "link", GetString(obj, "url")),
+                LinksEndpoint = GetString(obj, "links"),
                 StartDate = GetString(obj, "date", GetString(obj, "start_date")),
                 StartTime = GetString(obj, "time", GetString(obj, "start_time")),
                 EndDate = GetNullableString(obj, "end_date"),
                 EndTime = GetNullableString(obj, "end_time"),
-                HotFlag = GetInt(obj, "hot", -1),
-                LinkNames = ParseStringArray(obj, "link_names")
+                HotFlag = GetInt(obj, "priority", GetInt(obj, "hot", -1)),
+                LinkNames = ParseLinkNamesArray(obj, "link_names")
             });
         }
         return items;
@@ -123,15 +127,28 @@ public static class JsonFeedParser
             if (!TryUnwrapObject(element, out var obj)) continue;
             if (!GetBool(obj, "visible", true) || !GetBool(obj, "status", true)) continue;
 
-            items.Add(new ChannelItem
+            var ch = new ChannelItem
             {
-                Name = GetString(obj, "name", GetString(obj, "title")),
-                LogoUrl = GetString(obj, "image", GetString(obj, "logo")),
+                Name = GetString(obj, "name", GetString(obj, "title")).Trim(),
+                LogoUrl = GetString(obj, "logo", GetString(obj, "image")),
                 StreamUrl = GetString(obj, "link", GetString(obj, "url")),
+                LinksEndpoint = GetString(obj, "links"),
+                IsPlaylist = GetBool(obj, "is_playlist", false),
                 CategoryName = categoryName,
-                GroupTitle = GetString(obj, "group", "All"),
-                LinkNames = ParseStringArray(obj, "link_names")
-            });
+                GroupTitle = GetString(obj, "group", string.IsNullOrWhiteSpace(categoryName) ? "All" : categoryName),
+                LinkNames = ParseLinkNamesArray(obj, "link_names")
+            };
+
+            if (obj.TryGetProperty("links", out var linksProp) && linksProp.ValueKind == JsonValueKind.Array)
+            {
+                ch.LinkObjects = ParseStreamLinksElement(linksProp);
+                if (string.IsNullOrWhiteSpace(ch.StreamUrl) && ch.LinkObjects.Count > 0)
+                    ch.StreamUrl = ch.LinkObjects[0].Url;
+                if (ch.LinkNames.Count == 0)
+                    ch.LinkNames = ch.LinkObjects.Select(l => l.DisplayLabel).ToList();
+            }
+
+            items.Add(ch);
         }
         return items;
     }
@@ -149,16 +166,18 @@ public static class JsonFeedParser
 
             items.Add(new HighlightItem
             {
-                Sport = GetString(obj, "sport", GetString(obj, "category")),
-                Title = GetString(obj, "title", GetString(obj, "event_name")).Trim(),
-                EventLogoUrl = GetString(obj, "event_logo", GetString(obj, "logo")),
-                TeamAName = GetString(obj, "teamA", GetString(obj, "team_a")),
-                TeamBName = GetString(obj, "teamB", GetString(obj, "team_b")),
+                Sport = GetString(obj, "category", GetString(obj, "sport")).Trim(),
+                Title = GetString(obj, "eventName", GetString(obj, "event_name", GetString(obj, "title"))).Trim(),
+                EventLogoUrl = GetString(obj, "eventLogo", GetString(obj, "event_logo", GetString(obj, "logo"))),
+                TeamAName = GetString(obj, "teamAName", GetString(obj, "teamA", GetString(obj, "team_a"))).Trim(),
+                TeamBName = GetString(obj, "teamBName", GetString(obj, "teamB", GetString(obj, "team_b"))).Trim(),
                 TeamAFlagUrl = GetString(obj, "teamAFlag", GetString(obj, "team_a_flag")),
                 TeamBFlagUrl = GetString(obj, "teamBFlag", GetString(obj, "team_b_flag")),
                 StreamUrl = GetString(obj, "link", GetString(obj, "url")),
+                LinksEndpoint = GetString(obj, "links"),
                 Date = GetString(obj, "date"),
-                LinkNames = ParseStringArray(obj, "link_names")
+                Time = GetString(obj, "time"),
+                LinkNames = ParseLinkNamesArray(obj, "link_names")
             });
         }
         return items;
@@ -166,23 +185,37 @@ public static class JsonFeedParser
 
     public static List<StreamLinkItem> ParseStreamLinks(string json)
     {
-        var items = new List<StreamLinkItem>();
         using var doc = JsonDocument.Parse(json);
-        if (doc.RootElement.ValueKind != JsonValueKind.Array) return items;
+        if (doc.RootElement.ValueKind != JsonValueKind.Array) return new List<StreamLinkItem>();
+        return ParseStreamLinksElement(doc.RootElement);
+    }
 
+    private static List<StreamLinkItem> ParseStreamLinksElement(JsonElement array)
+    {
+        var items = new List<StreamLinkItem>();
         var idx = 1;
-        foreach (var element in doc.RootElement.EnumerateArray())
+        foreach (var element in array.EnumerateArray())
         {
             if (!TryUnwrapObject(element, out var obj)) continue;
             if (!GetBool(obj, "visible", true)) continue;
 
+            var url = GetString(obj, "link", GetString(obj, "url"))
+                .Replace("\\/", "/")
+                .Replace("\"", string.Empty);
+
+            var license = GetNullableString(obj, "api") ?? GetNullableString(obj, "drm_license");
+            var drmType = GetInt(obj, "scheme", GetInt(obj, "drm_type", 0));
+
             items.Add(new StreamLinkItem
             {
-                Label = GetString(obj, "name", $"Link {idx}"),
-                Url = GetString(obj, "link", GetString(obj, "url")).Replace("\\", "").Replace("]", "").Replace("\"", ""),
+                Label = GetString(obj, "name", $"Link {idx}").Trim(),
+                Url = url,
                 UserAgent = GetNullableString(obj, "user_agent"),
-                DrmLicense = GetNullableString(obj, "drm_license"),
-                DrmType = GetInt(obj, "drm_type", 0),
+                DrmLicense = license,
+                DrmType = drmType,
+                TokenApi = GetNullableString(obj, "tokenApi"),
+                LinkTag = GetString(obj, "linkTag"),
+                ColorHex = GetString(obj, "colorHex", "#08C7D6"),
                 UseHeaders = GetBool(obj, "use_headers", false)
             });
             idx++;
@@ -194,16 +227,23 @@ public static class JsonFeedParser
     {
         if (element.ValueKind == JsonValueKind.Object)
         {
-            // Check if it wraps a JSON string inside a single field like "data"/"cat"/"event"/"channel"
             foreach (var key in new[] { "data", "cat", "event", "channel", "highlight", "item" })
             {
-                if (element.TryGetProperty(key, out var inner) && inner.ValueKind == JsonValueKind.String)
+                if (element.TryGetProperty(key, out var inner))
                 {
-                    var raw = inner.GetString();
-                    if (!string.IsNullOrWhiteSpace(raw) && raw.TrimStart().StartsWith('{'))
+                    if (inner.ValueKind == JsonValueKind.String)
                     {
-                        using var subDoc = JsonDocument.Parse(raw);
-                        obj = subDoc.RootElement.Clone();
+                        var raw = inner.GetString();
+                        if (!string.IsNullOrWhiteSpace(raw) && raw.TrimStart().StartsWith('{'))
+                        {
+                            using var subDoc = JsonDocument.Parse(raw);
+                            obj = subDoc.RootElement.Clone();
+                            return true;
+                        }
+                    }
+                    else if (inner.ValueKind == JsonValueKind.Object)
+                    {
+                        obj = inner;
                         return true;
                     }
                 }
@@ -215,15 +255,27 @@ public static class JsonFeedParser
         return false;
     }
 
-    private static List<string> ParseStringArray(JsonElement obj, string propName)
+    private static List<string> ParseLinkNamesArray(JsonElement obj, string propName)
     {
         var list = new List<string>();
-        if (obj.TryGetProperty(propName, out var arr) && arr.ValueKind == JsonValueKind.Array)
+        if (!obj.TryGetProperty(propName, out var arr) || arr.ValueKind != JsonValueKind.Array)
+            return list;
+
+        foreach (var el in arr.EnumerateArray())
         {
-            foreach (var el in arr.EnumerateArray())
+            if (el.ValueKind == JsonValueKind.String)
             {
-                var val = el.ToString();
-                if (!string.IsNullOrWhiteSpace(val)) list.Add(val);
+                var val = el.GetString();
+                if (!string.IsNullOrWhiteSpace(val)) list.Add(val.Trim());
+            }
+            else if (el.ValueKind == JsonValueKind.Object)
+            {
+                var name = GetString(el, "name", GetString(el, "title")).Trim();
+                var tag = GetString(el, "tag").Trim();
+                if (!string.IsNullOrWhiteSpace(name))
+                {
+                    list.Add(string.IsNullOrWhiteSpace(tag) ? name : $"{name} [{tag}]");
+                }
             }
         }
         return list;

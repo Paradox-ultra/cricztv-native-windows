@@ -63,23 +63,34 @@ Decoded under `lib/arm64-v8a/` and `lib/armeabi-v7a/`:
 
 ---
 
-## 4. Network Endpoints, Remote Config & Offline Status
+## 4. Network Endpoints, Remote Config & Payload Encryption
 
-From `res/xml/remote_config_defaults.xml`, `cc/a.java`, and `ub/k.java`:
+From `res/xml/remote_config_defaults.xml`, `com/google/android/gms/internal/measurement/o4.java`, `yb/a.java`, `cc/a.java`, and `ub/k.java`:
 
 - **Firebase Project:** `cricz-tv` (`google_storage_bucket: cricz-tv.firebasestorage.app`)
 - **Remote Config Defaults (`remote_config_defaults.xml`):**
-  - `api_url`: `https://hshshebegge.store/`
+  - `api_url`: `https://hshshebegge.store/` (offline fallback XML value)
   - `telegram_url`: `https://t.me/abbasitvteam`
   - `web_url`: `https://cricztv.live`
-- **Remote Config JSON Fields (`cc.a.v`):**
-  - `sports_slug`, `app_version`, `app_versions`, `download_url`, `telegram_url`, `download_tg`, `web_url`, `message_url`, `player_text` (default `GetApp_cricztv.com`), `foot_live_url`, `cric_live_url`, `banner_ad`, `banner_ad_action`, `external_ad_enbled`, `tv_external_ad_enbled`, `external_ad_url`, `external_ad_repeat_after`.
-- **Observed Endpoint Reachability (verified during analysis):**
-  - `https://hshshebegge.store/` -> **Connection timed out / unreachable**.
-  - `https://cricztv.live/` -> **Connection timed out / unreachable**.
+- **Live Firebase Remote Config (`templateVersion: 90`):**
+  - `api_url`: `https://sueugeuisjetegejeid.shop/`
+  - `telegram_url`: `https://t.me/cricztvapp`
+  - `web_url`: `https://cricztv.site`
+- **Active Backend Endpoints (`https://sueugeuisjetegejeid.shop/`):**
+  - `app.txt` — Global runtime config (`sports_slug`, `telegram_url`, `web_url`, `download_url`, `cric_live_url`, `foot_live_url`, `message`, `player_text`)
+  - `event_cats.txt` — Sport icon URL dictionary
+  - `events.txt` — Live/upcoming/finished events (`"event"` nested JSON string, `"links": "pro/....txt"`, `"link_names"` array of `{name, tag, colorCode}`)
+  - `categories.txt` — Channel/playlist categories (`"cat"` nested JSON string, `"api"`, `"type": "m3u" | "custom"`, `"visible"`)
+  - `highlights.txt` — Match highlights (`"highlight"` nested JSON string, `"links": "prohighighlts/....txt"`)
+  - `channels/*.txt` (including `sports_slug`) — Channel grids (`"channel"` nested JSON string, `"is_playlist"`, `"links"`)
+  - `pro/*.txt` & `prohighighlts/*.txt` — Stream link arrays (`name`, `link`, `scheme`, `api`, `tokenApi`, `linkTag`, `colorHex`)
+- **Envelope Encryption (`o4.n` + `yb.a.b`):**
+  - Backend `.txt` endpoints return an obfuscated Base64 string encoding an AES-128-CBC (PKCS7) ciphertext:
+    1. Reverse character substitution (`fFgGjJkKaApPbBmMoOzZeEnNcCdDrRqQtTvVuUxXhHiIwWyYlLsS` -> `aAbBcCdDeEfFgGhHiIjJkKlLmMnNoOpPqQrRsStTuUvVwWxXyYzZ`)
+    2. Base64 decode -> AES-128-CBC decrypt (`PKCS7`)
 - **Stream Header Protocol (`cc.a.g`, `cc.a.u`, `ub.g`):**
-  - Stream and playlist URLs support pipe-delimited HTTP headers:
-    `<baseUrl>|cookie=<val>&origin=<val>&referer=<val>&user-agent=<val>`
+  - Stream and playlist URLs support pipe-delimited HTTP headers (`|...` or `?|...`):
+    `<baseUrl>?|Cookie=<val>&Origin=<val>&Referer=<val>&User-Agent=<val>`
   - Responses ending in `*gzip` are manually GZip-decompressed (`t1.c.q`).
 
 ---

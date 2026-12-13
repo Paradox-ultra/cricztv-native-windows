@@ -42,6 +42,10 @@ public static class StreamHeaderParser
         }
 
         var baseUrl = trimmed[..pipeIdx].Trim();
+        if (baseUrl.EndsWith('?'))
+        {
+            baseUrl = baseUrl[..^1];
+        }
         var query = trimmed[(pipeIdx + 1)..];
         string? ua = null;
         string? cookie = null;
@@ -90,13 +94,23 @@ public static class StreamHeaderParser
     {
         if (string.IsNullOrWhiteSpace(baseUrl)) return string.Empty;
 
-        var cleanBase = baseUrl.Split('|')[0].Trim();
-        var parts = new List<string>();
+        var existing = ParsePipeUrl(baseUrl);
+        var cleanBase = existing.BaseUrl;
+        var effectiveCookie = !string.IsNullOrWhiteSpace(cookie) ? cookie.Trim() : existing.Cookie;
+        var effectiveOrigin = !string.IsNullOrWhiteSpace(origin) ? origin.Trim() : existing.Origin;
+        var effectiveReferer = !string.IsNullOrWhiteSpace(referer) ? referer.Trim() : existing.Referer;
+        var effectiveUa = !string.IsNullOrWhiteSpace(userAgent) ? userAgent.Trim() : existing.UserAgent;
 
-        if (!string.IsNullOrWhiteSpace(cookie)) parts.Add($"cookie={cookie.Trim()}");
-        if (!string.IsNullOrWhiteSpace(origin)) parts.Add($"origin={origin.Trim()}");
-        if (!string.IsNullOrWhiteSpace(referer)) parts.Add($"referer={referer.Trim()}");
-        if (!string.IsNullOrWhiteSpace(userAgent)) parts.Add($"user-agent={userAgent.Trim()}");
+        var parts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(effectiveCookie)) parts.Add($"cookie={effectiveCookie}");
+        if (!string.IsNullOrWhiteSpace(effectiveOrigin)) parts.Add($"origin={effectiveOrigin}");
+        if (!string.IsNullOrWhiteSpace(effectiveReferer)) parts.Add($"referer={effectiveReferer}");
+        if (!string.IsNullOrWhiteSpace(effectiveUa)) parts.Add($"user-agent={effectiveUa}");
+
+        foreach (var kv in existing.ExtraHeaders)
+        {
+            parts.Add($"{kv.Key}={kv.Value}");
+        }
 
         return parts.Count == 0
             ? cleanBase

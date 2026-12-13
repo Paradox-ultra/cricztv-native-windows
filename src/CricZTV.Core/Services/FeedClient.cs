@@ -113,10 +113,18 @@ public sealed class FeedClient : IDisposable
                 await using var gz = new GZipStream(rawStream, CompressionMode.Decompress);
                 using var reader = new StreamReader(gz);
                 var decompressed = await reader.ReadToEndAsync(ct).ConfigureAwait(false);
+                if (CricZPayloadCrypto.TryDecryptEnvelope(decompressed, out var gzPlain))
+                {
+                    decompressed = gzPlain;
+                }
                 return FeedResult<string>.Ok(decompressed, status);
             }
 
             var body = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            if (CricZPayloadCrypto.TryDecryptEnvelope(body, out var plain))
+            {
+                body = plain;
+            }
             return FeedResult<string>.Ok(body, status);
         }
         catch (TaskCanceledException) when (!ct.IsCancellationRequested)

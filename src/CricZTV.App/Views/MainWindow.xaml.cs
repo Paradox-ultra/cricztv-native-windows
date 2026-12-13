@@ -63,9 +63,11 @@ public partial class MainWindow : Window
 
     private readonly List<LiveEventItem> _allEvents = new();
     private readonly List<CategoryItem> _allCategories = new();
+    private readonly List<ChannelItem> _sportsChannels = new();
     private readonly List<ChannelItem> _allChannels = new();
     private readonly List<string> _channelGroups = new();
     private readonly List<HighlightItem> _allHighlights = new();
+    private readonly Dictionary<string, string> _eventCatIcons = new(StringComparer.OrdinalIgnoreCase);
 
     private string _selectedSport = "All";
     private EventLifecycleStatus? _selectedLifecycleFilter;
@@ -124,7 +126,10 @@ public partial class MainWindow : Window
         _allEvents.Clear();
         _allCategories.Clear();
         _allHighlights.Clear();
+        _sportsChannels.Clear();
+        _eventCatIcons.Clear();
 
+        var apiHost = App.CurrentApp.Settings.ApiHost.Trim();
         var customFeed = App.CurrentApp.Settings.CustomFeedUrl;
         if (!string.IsNullOrWhiteSpace(customFeed))
         {
@@ -134,19 +139,79 @@ public partial class MainWindow : Window
                 TryParseCombinedOrTypedFeed(resp.Data);
             }
         }
-        else if (App.CurrentApp.Config.IsBackendConnected)
+        else
         {
-            var apiHost = App.CurrentApp.Settings.ApiHost.TrimEnd('/') + "/";
-            var evResp = await App.CurrentApp.FeedClient.GetTextAsync(apiHost + "events.txt");
-            if (evResp.IsSuccess && !string.IsNullOrWhiteSpace(evResp.Data))
+            if (!App.CurrentApp.Config.IsBackendConnected)
             {
-                try { _allEvents.AddRange(JsonFeedParser.ParseEvents(evResp.Data)); } catch { }
+                var appUrl = AppConfig.ResolveEndpointUrl(apiHost, "app.txt");
+                var appResp = await App.CurrentApp.FeedClient.GetTextAsync(appUrl);
+                if (appResp.IsSuccess && !string.IsNullOrWhiteSpace(appResp.Data))
+                {
+                    try
+                    {
+                        App.CurrentApp.Config = JsonFeedParser.ParseAppConfig(appResp.Data, apiHost);
+                    }
+                    catch { }
+                }
+            }
+
+            if (App.CurrentApp.Config.IsBackendConnected)
+            {
+                var evCatsTask = App.CurrentApp.FeedClient.GetTextAsync(AppConfig.ResolveEndpointUrl(apiHost, "event_cats.txt"));
+                var eventsTask = App.CurrentApp.FeedClient.GetTextAsync(AppConfig.ResolveEndpointUrl(apiHost, "events.txt"));
+                var catsTask = App.CurrentApp.FeedClient.GetTextAsync(AppConfig.ResolveEndpointUrl(apiHost, "categories.txt"));
+                var hlTask = App.CurrentApp.FeedClient.GetTextAsync(AppConfig.ResolveEndpointUrl(apiHost, "highlights.txt"));
+
+                var sportsSlug = App.CurrentApp.Config.SportsSlug;
+                Task<Core.Services.FeedResult<string>>? sportsTask = !string.IsNullOrWhiteSpace(sportsSlug)
+                    ? App.CurrentApp.FeedClient.GetTextAsync(AppConfig.ResolveEndpointUrl(apiHost, sportsSlug))
+                    : null;
+
+                if (sportsTask != null)
+                    await Task.WhenAll(evCatsTask, eventsTask, catsTask, hlTask, sportsTask);
+                else
+                    await Task.WhenAll(evCatsTask, eventsTask, catsTask, hlTask);
+
+                if (evCatsTask.Result.IsSuccess && !string.IsNullOrWhiteSpace(evCatsTask.Result.Data))
+                {
+                    try
+                    {
+                        foreach (var kv in JsonFeedParser.ParseEventCategoryIcons(evCatsTask.Result.Data))
+                            _eventCatIcons[kv.Key] = kv.Value;
+                    }
+                    catch { }
+                }
+
+                if (eventsTask.Result.IsSuccess && !string.IsNullOrWhiteSpace(eventsTask.Result.Data))
+                {
+                    try { _allEvents.AddRange(JsonFeedParser.ParseEvents(eventsTask.Result.Data)); } catch { }
+                }
+
+                if (catsTask.Result.IsSuccess && !string.IsNullOrWhiteSpace(catsTask.Result.Data))
+                {
+                    try { _allCategories.AddRange(JsonFeedParser.ParseCategories(catsTask.Result.Data)); } catch { }
+                }
+
+                if (hlTask.Result.IsSuccess && !string.IsNullOrWhiteSpace(hlTask.Result.Data))
+                {
+                    try { _allHighlights.AddRange(JsonFeedParser.ParseHighlights(hlTask.Result.Data)); } catch { }
+                }
+
+                if (sportsTask != null && sportsTask.Result.IsSuccess && !string.IsNullOrWhiteSpace(sportsTask.Result.Data))
+                {
+                    try { _sportsChannels.AddRange(JsonFeedParser.ParseChannels(sportsTask.Result.Data, "Sports")); } catch { }
+                }
             }
         }
 
+        UpdateBackendBadge();
         RenderEvents();
         RenderCategories();
         RenderHighlights();
+        if (_section == ActiveSection.Sports)
+        {
+            ShowSportsChannels();
+        }
     }
 
     private void TryParseCombinedOrTypedFeed(string json)
@@ -181,9 +246,14 @@ public partial class MainWindow : Window
     private void ShowSection(ActiveSection section, string? customTitle = null)
     {
         _section = section;
+        if (section == ActiveSection.Sports)
+        {
+            ShowSportsChannels();
+        }
+
         EventsView.Visibility = section == ActiveSection.Events ? Visibility.Visible : Visibility.Collapsed;
-        CategoriesView.Visibility = (section == ActiveSection.Categories || section == ActiveSection.Sports) ? Visibility.Visible : Visibility.Collapsed;
-        ChannelsView.Visibility = section == ActiveSection.Channels ? Visibility.Visible : Visibility.Collapsed;
+        CategoriesView.Visibility = section == ActiveSection.Categories ? Visibility.Visible : Visibility.Collapsed;
+        ChannelsView.Visibility = (section == ActiveSection.Channels || section == ActiveSection.Sports) ? Visibility.Visible : Visibility.Collapsed;
         PlaylistsView.Visibility = section == ActiveSection.Playlists ? Visibility.Visible : Visibility.Collapsed;
         NetworkStreamView.Visibility = section == ActiveSection.NetworkStream ? Visibility.Visible : Visibility.Collapsed;
         HighlightsView.Visibility = section == ActiveSection.Highlights ? Visibility.Visible : Visibility.Collapsed;
@@ -204,6 +274,18 @@ public partial class MainWindow : Window
             ActiveSection.Favorites => "Favourite Channels",
             _ => "CricZ TV"
         };
+    }
+
+    private void ShowSportsChannels()
+    {
+        _activeCategory = null;
+        _activePlaylist = null;
+        _allChannels.Clear();
+        _channelGroups.Clear();
+        _selectedGroup = "All";
+        _allChannels.AddRange(_sportsChannels);
+        SyncFavoritesFlags();
+        RenderChannels();
     }
 
     // --- Events Rendering ---
@@ -232,7 +314,12 @@ public partial class MainWindow : Window
         };
         badges.AddRange(_allEvents
             .GroupBy(e => e.Sport.Trim(), StringComparer.OrdinalIgnoreCase)
-            .Select(g => new SportBadgeItem { SportName = g.Key, TotalCount = g.Count() }));
+            .Select(g => new SportBadgeItem
+            {
+                SportName = g.Key,
+                IconUrl = _eventCatIcons.GetValueOrDefault(g.Key, string.Empty),
+                TotalCount = g.Count()
+            }));
         SportBadgesControl.ItemsSource = badges;
 
         IEnumerable<LiveEventItem> filtered = bySport;
@@ -280,14 +367,14 @@ public partial class MainWindow : Window
         RenderEvents();
     }
 
-    private void EventCard_Click(object sender, MouseButtonEventArgs e)
+    private async void EventCard_Click(object sender, MouseButtonEventArgs e)
     {
         if (sender is FrameworkElement fe && fe.Tag is LiveEventItem ev)
         {
             var title = string.IsNullOrWhiteSpace(ev.TeamBName)
-                ? ev.TeamAName
+                ? (string.IsNullOrWhiteSpace(ev.TeamAName) ? ev.Title : ev.TeamAName)
                 : $"{ev.TeamAName} vs {ev.TeamBName}";
-            PlayWithOptionalLinks(title, ev.StreamUrl, ev.LinkNames, ev);
+            await PlayResolvedItemAsync(title, ev.StreamUrl, ev.LinksEndpoint, ev.LinkNames, null, ev);
         }
     }
 
@@ -316,7 +403,8 @@ public partial class MainWindow : Window
             _activePlaylist = null;
             _returnSection = _section;
             ShowSection(ActiveSection.Channels, cat.Name);
-            await LoadChannelsFromUrlAsync(cat.EndpointOrUrl, cat.Name, cat.SourceType);
+            var resolved = AppConfig.ResolveEndpointUrl(App.CurrentApp.Settings.ApiHost, cat.EndpointOrUrl);
+            await LoadChannelsFromUrlAsync(resolved, cat.Name, cat.SourceType);
         }
     }
 
@@ -362,7 +450,8 @@ public partial class MainWindow : Window
     {
         foreach (var ch in _allChannels)
         {
-            ch.IsFavorite = App.CurrentApp.Database.IsFavorite(ch.StreamUrl);
+            var favKey = !string.IsNullOrWhiteSpace(ch.StreamUrl) ? ch.StreamUrl : ch.LinksEndpoint;
+            ch.IsFavorite = App.CurrentApp.Database.IsFavorite(favKey);
         }
     }
 
@@ -412,14 +501,33 @@ public partial class MainWindow : Window
         }
     }
 
-    private void ChannelCard_Click(object sender, MouseButtonEventArgs e)
+    private async void ChannelCard_Click(object sender, MouseButtonEventArgs e)
     {
         if (e.OriginalSource is DependencyObject dep && FindParentButton(dep) != null)
             return;
 
         if (sender is FrameworkElement fe && fe.Tag is ChannelItem ch)
         {
-            PlayWithOptionalLinks(ch.Name, ch.StreamUrl, ch.LinkNames, relatedChannels: _allChannels);
+            var linksEp = ch.LinksEndpoint;
+            var fallback = ch.StreamUrl;
+            if (string.IsNullOrWhiteSpace(linksEp) &&
+                (fallback.StartsWith("pro/", StringComparison.OrdinalIgnoreCase) ||
+                 fallback.StartsWith("prohighighlts/", StringComparison.OrdinalIgnoreCase)))
+            {
+                linksEp = fallback;
+                fallback = string.Empty;
+            }
+
+            if (ch.IsPlaylist && !string.IsNullOrWhiteSpace(linksEp))
+            {
+                _returnSection = _section;
+                ShowSection(ActiveSection.Channels, ch.Name);
+                var resolved = AppConfig.ResolveEndpointUrl(App.CurrentApp.Settings.ApiHost, linksEp);
+                await LoadChannelsFromUrlAsync(resolved, ch.Name, "custom");
+                return;
+            }
+
+            await PlayResolvedItemAsync(ch.Name, fallback, linksEp, ch.LinkNames, ch.LinkObjects, null, _allChannels);
         }
     }
 
@@ -445,19 +553,76 @@ public partial class MainWindow : Window
         e.Handled = true;
     }
 
-    private void PlayWithOptionalLinks(
+    private async Task PlayResolvedItemAsync(
         string title,
-        string streamUrl,
+        string fallbackStreamUrl,
+        string linksEndpoint,
         IReadOnlyList<string>? linkNames = null,
+        IReadOnlyList<StreamLinkItem>? preloadedLinks = null,
         LiveEventItem? ev = null,
         IReadOnlyList<ChannelItem>? relatedChannels = null)
     {
-        if (linkNames != null && linkNames.Count > 1)
+        List<StreamLinkItem> links = preloadedLinks != null ? new List<StreamLinkItem>(preloadedLinks) : new();
+
+        if (links.Count == 0 && !string.IsNullOrWhiteSpace(linksEndpoint))
         {
-            var dlg = new LinksDialog(linkNames) { Owner = this };
-            if (dlg.ShowDialog() != true) return;
+            var resolved = AppConfig.ResolveEndpointUrl(App.CurrentApp.Settings.ApiHost, linksEndpoint);
+            var resp = await App.CurrentApp.FeedClient.GetTextAsync(resolved);
+            if (resp.IsSuccess && !string.IsNullOrWhiteSpace(resp.Data))
+            {
+                try
+                {
+                    links = JsonFeedParser.ParseStreamLinks(resp.Data);
+                }
+                catch { }
+            }
+            else if (!string.IsNullOrWhiteSpace(resp.ErrorMessage))
+            {
+                MessageBox.Show(this, $"Could not fetch stream links for '{title}':\n{resp.ErrorMessage}", "CricZ TV",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
         }
-        App.CurrentApp.LaunchPlayer(title, streamUrl, linkNames, ev, relatedChannels);
+
+        if (links.Count > 1)
+        {
+            var dlg = new LinksDialog(links) { Owner = this };
+            if (dlg.ShowDialog() != true || dlg.SelectedLink == null) return;
+            var chosenUrl = NormalizeLinkUrl(dlg.SelectedLink);
+            App.CurrentApp.LaunchPlayer(title, chosenUrl, links.Select(l => l.DisplayLabel).ToList(), ev, relatedChannels, links);
+            return;
+        }
+
+        if (links.Count == 1)
+        {
+            var chosenUrl = NormalizeLinkUrl(links[0]);
+            App.CurrentApp.LaunchPlayer(title, chosenUrl, new[] { links[0].DisplayLabel }, ev, relatedChannels, links);
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(fallbackStreamUrl))
+        {
+            if (linkNames != null && linkNames.Count > 1)
+            {
+                var dlg = new LinksDialog(linkNames) { Owner = this };
+                if (dlg.ShowDialog() != true) return;
+            }
+            App.CurrentApp.LaunchPlayer(title, fallbackStreamUrl, linkNames, ev, relatedChannels);
+            return;
+        }
+
+        MessageBox.Show(this, $"No playable stream links are currently available for '{title}'.", "CricZ TV",
+            MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    private static string NormalizeLinkUrl(StreamLinkItem link)
+    {
+        if (string.IsNullOrWhiteSpace(link.Url)) return string.Empty;
+        if (!string.IsNullOrWhiteSpace(link.UserAgent) && !link.Url.Contains('|'))
+        {
+            return StreamHeaderParser.BuildPipeUrl(link.Url, link.UserAgent, link.Cookie, link.Referer, link.Origin);
+        }
+        return link.Url;
     }
 
     // --- Playlists / IPTV ---
@@ -657,7 +822,21 @@ public partial class MainWindow : Window
             string.IsNullOrWhiteSpace(referer) ? null : referer,
             string.IsNullOrWhiteSpace(origin) ? null : origin);
 
-        App.CurrentApp.LaunchPlayer(title, pipeUrl);
+        var singleLink = new StreamLinkItem
+        {
+            Label = title,
+            Url = pipeUrl,
+            UserAgent = string.IsNullOrWhiteSpace(ua) ? null : ua,
+            Cookie = string.IsNullOrWhiteSpace(cookie) ? null : cookie,
+            Referer = string.IsNullOrWhiteSpace(referer) ? null : referer,
+            Origin = string.IsNullOrWhiteSpace(origin) ? null : origin,
+            DrmType = NsDrmCombo.SelectedIndex,
+            DrmLicense = string.IsNullOrWhiteSpace(drmLic) ? null : drmLic,
+            UseHeaders = !string.IsNullOrWhiteSpace(ua) || !string.IsNullOrWhiteSpace(cookie) ||
+                         !string.IsNullOrWhiteSpace(referer) || !string.IsNullOrWhiteSpace(origin)
+        };
+
+        App.CurrentApp.LaunchPlayer(title, pipeUrl, new[] { title }, null, null, new[] { singleLink });
     }
 
     private void NsHistoryList_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -701,11 +880,12 @@ public partial class MainWindow : Window
         NoHighlightsText.Visibility = filtered.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private void HighlightCard_Click(object sender, MouseButtonEventArgs e)
+    private async void HighlightCard_Click(object sender, MouseButtonEventArgs e)
     {
         if (sender is FrameworkElement fe && fe.Tag is HighlightItem h)
         {
-            PlayWithOptionalLinks(h.Title, h.StreamUrl, h.LinkNames);
+            var title = h.MatchSummary;
+            await PlayResolvedItemAsync(title, h.StreamUrl, h.LinksEndpoint, h.LinkNames);
         }
     }
 
@@ -783,10 +963,10 @@ public partial class MainWindow : Window
             case ActiveSection.Events:
                 RenderEvents();
                 break;
-            case ActiveSection.Sports:
             case ActiveSection.Categories:
                 RenderCategories();
                 break;
+            case ActiveSection.Sports:
             case ActiveSection.Channels:
                 RenderChannels();
                 break;

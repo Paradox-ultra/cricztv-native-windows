@@ -1,35 +1,52 @@
-# CricZ TV — Native Windows 11 x64 Reconstruction
+# CricZ TV MicroRuntime — Windows 11 x64
 
-A genuine native Windows 11 x64 desktop reconstruction of the **CricZ TV (`com.pro.cricztv` v7.0)** Android application, built from static reverse-engineering of `base.apk` using **REA**, **Apktool**, and **JADX**.
+**CricZ TV MicroRuntime** is a dedicated, self-contained Android execution environment for Windows 11 x64 built to run the genuine, unmodified **CricZ TV (`base.apk` / `com.pro.cricztv` v7.0)** desktop-first in **Tablet Landscape (`1920×1080 @ 200 dpi`)** with hardware GPU acceleration, WASAPI audio output, and full video player keyboard controls.
 
-> **Important:** This is a native .NET 8 WPF + LibVLC Windows x64 application—**not** an Android emulator, Android subsystem, APK launcher, or WebView wrapper.
+> **Architectural Transparency:** Android APKs containing ARM64 native libraries (`libaarvik.so`, `libffmpegJNI.so`, `libdav1dJNI.so`) require a Linux kernel with Binder IPC, ART, NativeBridge (`libndk_translation.so` / Berberis), SurfaceFlinger, and MediaCodec. CricZ TV MicroRuntime executes the real Android APK inside a headless, stripped **WHPX + `gfxstream` x86_64 micro-VM** embedded directly inside a single Windows 11 desktop window (`CricZTV.exe`). See [ARCHITECTURE.md](ARCHITECTURE.md) for the full architecture comparison, dependency map, measurements, and legal licensing boundary.
+>
+> The earlier native `.NET 8 WPF + LibVLC` reconstruction is preserved under [`src/`](src/).
 
 ---
 
-## Key Features Reconstructed
+## Key Features
 
-- **Original CricZ TV Visual Identity:** `#08C7D6` cyan accent, `#121212`/`#1A1A1A`/`#212121` dark surfaces, extracted `icon.jpg`, `alata_regular.ttf` & `roboto_medium_numbers.ttf` fonts, and exact SVG vector icons from the APK.
-- **Live CricZ Backend & Splash Screen:** Connects to the live backend (`https://sueugeuisjetegejeid.shop/app.txt`, recovered via Firebase Remote Config + `o4.n`/`yb.a.b` payload decryption), loads **Live Events**, **Sports** (`sports_slug`), **Categories**, **Highlights**, and multi-server `pro/*.txt` links automatically, with automatic DB migration from the APK's stale XML fallback host (`https://hshshebegge.store/`). Also supports **Retry**, **Continue in Local / IPTV Mode**, **Website**, and **Telegram** if offline.
-- **Navigation Shell:** Collapsible sidebar drawer, top toolbar (`Favourite Channels`, `Refresh`, `Search..`), and 3-tab bottom bar (`Sports`, `Live Events`, `Categories`).
-- **Playlists / IPTV:** Full support for **M3U/M3U8 URLs**, **Local M3U/M3U8 Files**, and **Xtream Codes (`player_api.php`)**, with Edit/Delete, group-title tabs, searchable **Choose** group dialog, and channel search.
-- **Network Stream Player:** Supports custom **Cookie**, **Referer**, **Origin**, **User-Agent** presets (`Chrome(PC)`, `IE(PC)`, `Firefox(PC)`, `Chrome(Android)`, `Dalvik`, `VLC`, `Custom`), and local SQLite history (`ns_data`), backed by an internal loopback HTTP header proxy (`127.0.0.1`).
-- **Favourite Channels:** Persistent local SQLite storage (`fav_channels`) with one-click star toggling (works for M3U, Xtream, and Sports channels).
-- **Native Windows Media Player (`LibVLC` x64):**
-  - Supports HLS (`.m3u8`), MPEG-DASH (`.mpd`), MPEG-TS (`.ts`), MP4, MKV, AV1, HEVC, and H.264, plus in-player server link switching (`LinksControl`).
-  - Full-screen playback (`F` / `F11` / double-click), Seek, ±10s Rewind/Fast-Forward, Mute/Volume slider, Lock Controls (`L`), Resize modes (`Fit`, `Fill`, `Crop`), Audio/Subtitle/Speed track dialog, and **Force Low Quality (`<= 480p`)**.
-  - **Floating / PiP Player:** Borderless always-on-top draggable mini-player (supports up to **5 simultaneous floating windows** matching `FloatingPlayer.java`).
+- **Dedicated Desktop Host (`CricZTV.exe`):** Native .NET 8 WPF/Win32 desktop application with Taskbar & Alt+Tab integration, dark title bar, crash recovery watchdog, Job Object process-tree cleanup (no orphaned background VMs), and isolated storage (`Data/`, `Logs/`, `Config/`).
+- **Always Tablet Landscape (No Lag):** Boots directly into `1920×1080 @ 200 dpi` (`sw864dp` widescreen 2-column tablet layout) using **Windows Hypervisor Platform (WHPX)** CPU virtualization and **`gfxstream`** host GPU acceleration (NVIDIA/AMD/Intel Vulkan + ANGLE).
+- **Video Player Keyboard Controls:**
+  - `Space` / `K` — Play / Pause
+  - `Left` / `J` — Rewind 10s (DPAD Left in menus)
+  - `Right` / `L` — Fast Forward 10s (DPAD Right in menus)
+  - `Up` / `Down` — Volume Up / Down (DPAD Up/Down in menus)
+  - `M` — Mute / Unmute
+  - `F` / `F11` — Toggle Fullscreen
+  - `R` — Cycle Resize Mode (`Fit` / `Fill` / `Crop`)
+  - `X` — Lock / Unlock Player Controls
+  - `P` — Picture-in-Picture / Floating Mode
+  - `S` — Audio / Video / Speed Track Settings
+  - `Esc` / `Backspace` — Exit Fullscreen or Back
+- **Stripped & Isolated Micro-Profile:** Runs on isolated ADB port `5039` and VM port `5564`, disables 24 non-essential system/Google bloat apps (Play Store, Chrome, Launcher, SetupWizard, Mail, Maps, Camera, etc.), strips virtual cameras/mic/sensors, and verifies `base.apk` SHA-256 integrity.
+- **Legal Official System Provisioning:** Bundled open-source engine (`qemu-system-x86_64-headless`, `gfxstream`, `ANGLE`, `adb`, `scrcpy`) with first-run official x86_64 Android system runtime provisioning (imports from local SDK if present, or downloads directly from Google's official repository after explicit user license acceptance — zero proprietary Google system images redistributed on GitHub).
+
+---
+
+## Build & Package (`win-x64`)
+
+```powershell
+# Run automated unit tests
+dotnet test micro-runtime\CricZTV.MicroRuntime.sln -c Release --verbosity normal
+
+# Build standalone installer EXE and portable ZIP
+powershell -ExecutionPolicy Bypass -File micro-runtime\scripts\build-release.ps1 -Version "8.0.0"
+```
+
+Outputs under `dist\release-8.0.0\`:
+- `CricZTV-MicroRuntime-8.0.0-win-x64-Setup.exe` (self-extracting Windows 11 x64 installer + uninstaller)
+- `CricZTV-MicroRuntime-8.0.0-win-x64-portable.zip`
 
 ---
 
 ## Documentation
 
-- [Reverse-Engineering Findings](docs/REVERSE_ENGINEERING.md)
-- [Architecture & Feature Parity Matrix](docs/ARCHITECTURE.md)
-- [Build, Testing & Packaging Guide](docs/BUILD_AND_TEST.md)
-
----
-
-## Honest Limitations & DRM Status
-
-- No fake channel lists, fake events, or simulated streams are included; all live feeds come from the CricZ backend (`sueugeuisjetegejeid.shop`) or user-configured M3U/Xtream/Network Stream URLs.
-- Commercial DRM (Widevine/PlayReady) and MPEG-DASH CENC ClearKey streams (`cenc.mpd`) cannot be decrypted natively by LibVLC 3.x and are honestly reported in the player with a recommendation to switch to another server link (e.g., HLS `.m3u8` / M3U category).
+- [System Architecture & Feasibility Specification](ARCHITECTURE.md)
+- [APK Reverse-Engineering Findings](docs/REVERSE_ENGINEERING.md)
+- [Native WPF Reconstruction Notes (Legacy `src/`)](docs/ARCHITECTURE.md)

@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>CricZTV</AssemblyName>
+    <ApplicationIcon>..\..\src\CricZTV.App\Assets\app.ico</ApplicationIcon>
+    <Platforms>AnyCPU;x64</Platforms>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\CricZTV.RuntimeCore\CricZTV.RuntimeCore.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="..\..\src\CricZTV.App\Assets\app.ico" Link="Assets\app.ico" />
+    <Resource Include="..\..\src\CricZTV.App\Assets\icon.jpg" Link="Assets\icon.jpg" />
+    <Resource Include="..\..\src\CricZTV.App\Assets\alata_regular.ttf" Link="Assets\alata_regular.ttf" />
+  </ItemGroup>
+</Project>

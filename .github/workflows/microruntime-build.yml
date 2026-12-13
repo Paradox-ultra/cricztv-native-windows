@@ -1,0 +1,44 @@
+name: CricZTV MicroRuntime Build
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'micro-runtime/**'
+      - '.github/workflows/microruntime-build.yml'
+  workflow_dispatch:
+
+jobs:
+  build-microruntime:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Restore & Build MicroRuntime Solution
+        run: dotnet build micro-runtime/CricZTV.MicroRuntime.sln -c Release
+
+      - name: Run MicroRuntime Unit Tests
+        run: dotnet test micro-runtime/CricZTV.MicroRuntime.sln -c Release --no-build --verbosity normal
+
+      - name: Publish Standalone Host (CricZTV.exe)
+        run: >
+          dotnet publish micro-runtime/CricZTV.RuntimeHost/CricZTV.RuntimeHost.csproj
+          -c Release -r win-x64 --self-contained true
+          -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:IncludeAllContentForSelfExtract=true
+          -p:DebugType=None -p:DebugSymbols=false
+          -o dist/ci-host
+
+      - name: Upload Host Binary Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cricztv-microruntime-host
+          path: dist/ci-host/CricZTV.exe

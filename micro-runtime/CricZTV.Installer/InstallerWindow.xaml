@@ -1,0 +1,63 @@
+<Window x:Class="CricZTV.Installer.InstallerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="CricZ TV MicroRuntime Setup"
+        Width="620"
+        Height="470"
+        ResizeMode="CanMinimize"
+        WindowStartupLocation="CenterScreen"
+        Background="#121212"
+        Foreground="#FFFFFF"
+        Icon="pack://application:,,,/Assets/app.ico">
+  <Grid Margin="28">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="*" />
+      <RowDefinition Height="Auto" />
+    </Grid.RowDefinitions>
+
+    <StackPanel Orientation="Horizontal" Grid.Row="0" Margin="0,0,0,20">
+      <Border Width="54" Height="54" CornerRadius="12" ClipToBounds="True" Margin="0,0,14,0">
+        <Image Source="pack://application:,,,/Assets/icon.jpg" Stretch="UniformToFill" />
+      </Border>
+      <StackPanel VerticalAlignment="Center">
+        <TextBlock Text="CricZ TV MicroRuntime" FontSize="22" FontWeight="Bold" Foreground="#FFFFFF" />
+        <TextBlock Text="Self-Contained Android Runtime for Windows 11 x64 • Tablet Landscape" FontSize="12.5" Foreground="#08C7D6" Margin="0,2,0,0" />
+      </StackPanel>
+    </StackPanel>
+
+    <StackPanel Grid.Row="1">
+      <Border x:Name="WhpxBanner" Background="#1A1A1A" BorderBrush="#2C2C2C" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,0,14">
+        <TextBlock x:Name="WhpxStatusText" Text="Checking Windows Hypervisor Platform (WHPX)..." FontSize="12.5" Foreground="#E8E8E8" TextWrapping="Wrap" />
+      </Border>
+
+      <TextBlock Text="Install Folder" FontSize="12.5" Foreground="#C4C4C4" Margin="0,0,0,6" />
+      <Grid Margin="0,0,0,14">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <TextBox x:Name="InstallDirBox" Grid.Column="0" Background="#1A1A1A" Foreground="#FFFFFF" BorderBrush="#333333" Padding="8,6" FontSize="12.5" />
+        <Button Grid.Column="1" Content="Browse..." Margin="8,0,0,0" Padding="12,6" Background="#252525" Foreground="#FFFFFF" BorderThickness="0" Click="BrowseDir_Click" />
+      </Grid>
+
+      <TextBlock Text="Original CricZ TV APK (base.apk)" FontSize="12.5" Foreground="#C4C4C4" Margin="0,0,0,6" />
+      <Grid Margin="0,0,0,16">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <TextBox x:Name="ApkPathBox" Grid.Column="0" Background="#1A1A1A" Foreground="#FFFFFF" BorderBrush="#333333" Padding="8,6" FontSize="12.5" />
+        <Button Grid.Column="1" Content="Select APK..." Margin="8,0,0,0" Padding="12,6" Background="#252525" Foreground="#FFFFFF" BorderThickness="0" Click="BrowseApk_Click" />
+      </Grid>
+
+      <TextBlock x:Name="ProgressLabel" Text="Ready to install CricZ TV MicroRuntime." FontSize="12.5" Foreground="#C4C4C4" Margin="0,0,0,8" />
+      <ProgressBar x:Name="InstallProgressBar" Height="8" Minimum="0" Maximum="100" Value="0" Background="#262626" Foreground="#08C7D6" BorderThickness="0" />
+    </StackPanel>
+
+    <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,20,0,0">
+      <CheckBox x:Name="LaunchAfterInstallCheck" Content="Launch CricZ TV after setup" IsChecked="True" Foreground="#E8E8E8" VerticalAlignment="Center" Margin="0,0,16,0" />
+      <Button x:Name="InstallButton" Content="Install CricZ TV" Background="#08C7D6" Foreground="#0B0F12" FontWeight="SemiBold" Padding="20,9" BorderThickness="0" Cursor="Hand" Click="InstallButton_Click" />
+    </StackPanel>
+  </Grid>
+</Window>

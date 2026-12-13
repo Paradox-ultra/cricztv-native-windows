@@ -1,54 +1,55 @@
-name: Build native Windows x64 preview
+name: Windows x64 Build
 
 on:
-  workflow_dispatch:
   push:
-    branches: [main]
+    branches: [ main ]
     paths:
-      - "src/**"
-      - "installer/**"
-      - ".github/workflows/windows-build.yml"
-
-permissions:
-  contents: read
+      - 'src/**'
+      - 'installer/**'
+      - '.github/workflows/windows-build.yml'
+  workflow_dispatch:
 
 jobs:
-  build:
+  build-windows-x64:
     runs-on: windows-latest
+
     steps:
-      - name: Checkout
+      - name: Checkout repository
         uses: actions/checkout@v4
-      - name: Install .NET 8
+
+      - name: Setup .NET 8 SDK
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 8.0.x
-      - name: Publish self-contained Windows x64 EXE
+          dotnet-version: '8.0.x'
+
+      - name: Restore & Build Solution
+        run: dotnet build src/CricZTV.sln -c Release
+
+      - name: Run Automated Tests
+        run: dotnet test src/CricZTV.sln -c Release --no-build --verbosity normal
+
+      - name: Publish Standalone Windows x64 EXE
+        run: >
+          dotnet publish src/CricZTV.App/CricZTV.App.csproj
+          -c Release -r win-x64 --self-contained true
+          -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:IncludeAllContentForSelfExtract=true
+          -o dist/standalone-win-x64
+
+      - name: Publish MSI Stage & Build Windows x64 MSI
         shell: pwsh
         run: |
-          dotnet publish src/CricZTV.Windows/CricZTV.Windows.csproj `
-            -c Release -r win-x64 --self-contained true `
-            -p:PublishSingleFile=true `
-            -p:IncludeNativeLibrariesForSelfExtract=true `
-            -o artifacts/publish
-      - name: Install WiX Toolset
-        shell: pwsh
-        run: |
-          dotnet tool install --global wix
-          wix extension add WixToolset.UI.wixext
-      - name: Build MSI
-        shell: pwsh
-        run: |
-          wix build installer/Product.wxs `
-            -d PublishDir="$PWD/artifacts/publish" `
-            -ext WixToolset.UI.wixext `
-            -arch x64 `
-            -o artifacts/CricZTV-Preview-x64.msi
-      - name: Upload EXE and MSI
+          dotnet tool install --global wix --version 5.0.2
+          dotnet publish src/CricZTV.App/CricZTV.App.csproj -c Release -r win-x64 --self-contained true -o dist/msi-stage
+          $pubDir = (Resolve-Path dist/msi-stage).Path
+          $iconPath = (Resolve-Path src/CricZTV.App/Assets/app.ico).Path
+          wix build installer/CricZTV.wxs -arch x64 -d "PublishDir=$pubDir" -d "IconPath=$iconPath" -o dist/CricZTV-7.0.0-win-x64.msi
+
+      - name: Upload Windows x64 Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: CricZTV-Windows11-x64-preview
+          name: cricztv-windows-x64
           path: |
-            artifacts/publish/CricZTV.exe
-            artifacts/CricZTV-Preview-x64.msi
-          if-no-files-found: error
-          retention-days: 30
+            dist/standalone-win-x64/CricZTV.exe
+            dist/CricZTV-7.0.0-win-x64.msi

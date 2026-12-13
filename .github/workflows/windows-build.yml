@@ -1,0 +1,35 @@
+name: Windows x64 build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - "src/**"
+      - ".github/workflows/windows-build.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Publish self-contained Windows x64 app
+        run: dotnet publish src/CricZTV.Windows/CricZTV.Windows.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o artifacts/publish
+
+      - name: Upload Windows EXE preview artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CricZTV-Windows-x64-Preview
+          path: artifacts/publish/**
+          if-no-files-found: error
+          retention-days: 14

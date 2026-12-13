@@ -1,0 +1,15 @@
+bin/
+obj/
+.vs/
+.vscode/
+.idea/
+artifacts/
+analysis/decoded/
+analysis/jadx/
+input/
+*.apk
+*.aab
+*.keystore
+*.jks
+.env
+.env.*

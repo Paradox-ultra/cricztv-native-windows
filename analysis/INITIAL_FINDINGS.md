@@ -1,9 +1,12 @@
 # Initial APK Findings
 
 ## Scope and confidence
-This report is based on APK archive inspection and printable strings recovered from two DEX files. It is not a full decompilation; statements below are limited to visible indicators.
 
-## Package / activity indicators
+This report is based on ZIP/APK structure inspection and printable strings recovered from two DEX files. It is not a full decompilation.
+
+## Package identity indicators
+
+DEX strings include:
 - `Lcom/pro/cricztv/activities/MainActivity;`
 - `Lcom/pro/cricztv/activities/PlayerActivity;`
 - `Lcom/pro/cricztv/activities/SplashActivity;`
@@ -13,35 +16,40 @@ This report is based on APK archive inspection and printable strings recovered f
 - `Lcom/pro/cricztv/firebase/PushService;`
 - `Lcom/pro/cricztv/room/db/AppDatabase;`
 
-Likely namespace: `com.pro.cricztv` (confirm via decoded manifest).
+Likely package namespace: `com.pro.cricztv` (confirm against decoded manifest).
 
-## Media indicators
-- `androidx.media3.exoplayer.dash.DashMediaSource`
-- `androidx.media3.exoplayer.hls.HlsMediaSource`
-- `androidx.media3.ui.PlayerView`
-- `ExoPlayer:Loader:`
+## Media stack indicators
 
-These suggest AndroidX Media3 / ExoPlayer with HLS and DASH support. They do not reveal actual stream URLs, authorization, DRM or supported content.
+Strings include AndroidX Media3 ExoPlayer DASH/HLS media sources and `PlayerView`, indicating AndroidX Media3 playback integration. This does not reveal stream URLs, authorization, DRM configuration or supported content.
 
 ## Other integrations
-Firebase Analytics, Messaging, Remote Config and Installations strings were observed. Their actual use requires code/resource inspection.
 
-## Native code and assets
-Android libraries are packaged for `arm64-v8a` and `armeabi-v7a`; no Windows x64 libraries were observed. APK assets include `main_bg.jpg`, `error_ic.jpg`, `ic_group.png`, `ic_help.png`, `ic_update.png`, `ni_ic.jpg`, and `update_ic.jpg`.
+Firebase Analytics, Messaging, Remote Config and Installations strings are present. Actual use must be confirmed in decompiled code/resources.
 
-## Unverified architecture hypothesis
-A splash-to-main flow and dedicated player, landscape and TV activities appear to exist. A local Room database is present. Confirm by examining manifest, layouts, method bodies and navigation code.
+## Native libraries
+
+Android `.so` files are under `lib/arm64-v8a/` and `lib/armeabi-v7a/`. No Windows x64 binaries were observed.
+
+## Assets
+
+APK assets include `main_bg.jpg`, `error_ic.jpg`, `ic_group.png`, `ic_help.png`, `ic_update.png`, `ni_ic.jpg` and `update_ic.jpg`. Reuse is subject to rights.
+
+## Architecture hypothesis (unverified)
+
+The activity names suggest splash/main/player/landscape/TV flows. A Room database class is present. Inspect manifest, method bodies, layouts and navigation before implementing parity.
 
 ## Critical unknowns
-1. Manifest package, SDK levels, permissions and intent filters.
-2. UI hierarchy, screen layouts and navigation.
-3. API base URLs and request/response contracts.
-4. Authentication/session/token flow.
+
+1. Manifest package, SDK levels, permissions, exported components and intent filters.
+2. Actual UI hierarchy and navigation.
+3. API base URLs and request/response schemas.
+4. Authentication/session flow.
 5. Catalog/channel data source.
-6. HLS/DASH player configuration, headers, DRM and error handling.
-7. Firebase configuration and Remote Config keys.
-8. Room entities, DAOs and preferences.
+6. HLS/DASH configuration, headers, DRM and errors.
+7. Firebase configuration and remote config.
+8. Room entities, DAO methods and preferences.
 9. External service dependencies and availability.
 
 ## Next pass
-Run Apktool, JADX and REA investigation; record evidence and offsets; produce a feature inventory/API map; implement only verified and authorized behavior natively.
+
+Decode with Apktool, decompile with JADX, investigate flows with REA, produce an evidence-backed feature/API map, then implement authorized functionality natively.

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="CricZTV Preview" Manufacturer="Paradox" Version="0.1.0" UpgradeCode="7F0E12D3-8B0B-4E30-92AB-0F52B4C1E913" Language="1033">
+    <MajorUpgrade DowngradeErrorMessage="A newer CricZTV Preview is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="CricZTV Preview" />
+    </StandardDirectory>
+    <Feature Id="MainFeature" Title="CricZTV Preview" Level="1">
+      <ComponentGroupRef Id="AppFiles" />
+    </Feature>
+  </Package>
+  <Fragment>
+    <ComponentGroup Id="AppFiles" Directory="INSTALLFOLDER">
+      <Component Id="CricZTVExe" Guid="*">
+        <File Id="CricZTVExeFile" Source="$(var.PublishDir)\CricZTV.exe" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+  </Fragment>
+</Wix>

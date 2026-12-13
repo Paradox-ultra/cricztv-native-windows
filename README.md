@@ -1,51 +1,60 @@
 # CricZTV — Native Windows Reconstruction (Phase 0)
 
-This repository is a **native Windows reconstruction workspace**, not an Android emulator wrapper.
+This is a **native Windows reconstruction workspace**, not an Android emulator wrapper.
 
 ## Status
-- [x] Inspect APK archive structure and extract static indicators.
-- [x] Identify class/activity and media-stack strings.
-- [ ] Full Apktool decode, JADX decompilation and REA workflow.
-- [ ] Map screens, service/API contracts, authentication and playback.
-- [ ] Implement feature parity and build/test Windows 11 x64 installer.
 
-The original APK is deliberately **not included**. Place it locally at `input/base.apk`.
+- [x] Initial APK archive inspection and static DEX string indicators.
+- [x] Native Windows WPF shell.
+- [x] Windows x64 GitHub Actions build workflow for a self-contained EXE and MSI preview installer.
+- [ ] Full Apktool decode.
+- [ ] JADX decompilation and REA investigation.
+- [ ] Verified UI, API, authentication and playback reconstruction.
+- [ ] Feature-complete Windows release and device testing.
+
+The uploaded APK is intentionally excluded from this public repository. Place your own authorized copy at `input/base.apk` to run the local analysis script.
 
 ## Initial APK evidence
-- APK size: approximately 13.72 MiB.
-- DEX files: `classes.dex`, `classes2.dex`.
-- Namespace indicators: `com.pro.cricztv`.
-- Activity indicators: SplashActivity, MainActivity, PlayerActivity, LandscapeActivity, TvActivity.
-- Media indicators: AndroidX Media3 / ExoPlayer, HLS and DASH sources, PlayerView.
-- Firebase indicators: Analytics, Messaging, Remote Config, Installations.
-- Native libraries for Android ARM64 and ARM32; no Windows x64 native binaries were observed.
 
-These are static indicators, not complete behavioral analysis. See `analysis/INITIAL_FINDINGS.md`.
+- APK archive: approximately 13.72 MiB.
+- DEX files: `classes.dex`, `classes2.dex`.
+- Package/class indicators include `com.pro.cricztv`.
+- Activity indicators: `SplashActivity`, `MainActivity`, `PlayerActivity`, `LandscapeActivity`, `TvActivity`.
+- Media indicators: AndroidX Media3 ExoPlayer, HLS and DASH.
+- Firebase indicators: Analytics, Messaging, Remote Config.
+- Native `.so` libraries are ARM64/ARM32 Android libraries, not Windows x64 binaries.
+
+See `analysis/INITIAL_FINDINGS.md`. These are static indicators, not a complete behavioral analysis.
 
 ## Reverse-engineering tools
-- [REA](https://github.com/morluto/rea) — agent-assisted investigation.
-- [Apktool](https://github.com/iBotPeaches/Apktool) — Android resources and Smali.
-- [JADX](https://github.com/skylot/jadx) — DEX decompilation.
 
-Apktool does not convert an APK into a Windows app; the Windows application must be separately implemented.
+- [REA](https://github.com/morluto/rea) for guided investigation.
+- [Apktool](https://github.com/iBotPeaches/Apktool) for resources and Smali.
+- [JADX](https://github.com/skylot/jadx) for DEX decompilation.
 
-## Windows setup
-Requirements: Windows 11 x64, .NET 8 SDK, Visual Studio 2022 with .NET desktop development, Java and the analysis tools.
+Apktool and REA do not convert Android code to Windows. The Windows application must be implemented natively from verified behavior.
 
-PowerShell:
+## Decode on Windows
+
+Requirements: Windows 11 x64, Java, Apktool JAR, JADX, .NET 8 SDK and Visual Studio 2022.
+
+Put the APK at `input/base.apk`, set `APKTOOL_JAR` and `JADX_BIN`, then run:
+
 ```powershell
 Set-ExecutionPolicy -Scope Process Bypass
 .\tools\decode-apk.ps1
 ```
-Set `APKTOOL_JAR` and `JADX_BIN` to the relevant tool paths.
 
-## Native application starter
-The initial shell is WPF targeting `net8.0-windows`. No Android runtime, emulator, ADB or APK launching is used.
+## Native Windows app
 
-Build:
+The current starter is a native WPF desktop shell targeting `net8.0-windows`. It does not use an emulator, Android runtime, ADB or APK launcher. It is not yet feature-complete; backend URLs, credentials, stream sources and DRM behavior are not guessed or bypassed.
+
+## Build locally
+
 ```powershell
-dotnet restore .\src\CricZTV.Windows\CricZTV.Windows.csproj
-dotnet publish .\src\CricZTV.Windows\CricZTV.Windows.csproj -c Release -r win-x64 --self-contained true
+dotnet publish .\src\CricZTV.Windows\CricZTV.Windows.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true
 ```
 
-The current UI is a preview shell and **not yet feature-complete**. Backend endpoints, credentials, media sources and DRM behavior must be verified, not guessed or bypassed.
+## GitHub Actions preview build
+
+Pushes affecting `src/`, `installer/` or `.github/workflows/windows-build.yml` trigger a Windows x64 build. The workflow publishes a self-contained EXE and packages it into an MSI. The artifacts are **preview builds of the current UI shell**, not a feature-complete recreation.

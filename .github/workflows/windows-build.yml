@@ -1,11 +1,12 @@
-name: Windows x64 build
+name: Build native Windows x64 preview
 
 on:
   workflow_dispatch:
   push:
-    branches: [ main ]
+    branches: [main]
     paths:
       - "src/**"
+      - "installer/**"
       - ".github/workflows/windows-build.yml"
 
 permissions:
@@ -17,19 +18,37 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Setup .NET
+      - name: Install .NET 8
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
-
-      - name: Publish self-contained Windows x64 app
-        run: dotnet publish src/CricZTV.Windows/CricZTV.Windows.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o artifacts/publish
-
-      - name: Upload Windows EXE preview artifact
+      - name: Publish self-contained Windows x64 EXE
+        shell: pwsh
+        run: |
+          dotnet publish src/CricZTV.Windows/CricZTV.Windows.csproj `
+            -c Release -r win-x64 --self-contained true `
+            -p:PublishSingleFile=true `
+            -p:IncludeNativeLibrariesForSelfExtract=true `
+            -o artifacts/publish
+      - name: Install WiX Toolset
+        shell: pwsh
+        run: |
+          dotnet tool install --global wix
+          wix extension add WixToolset.UI.wixext
+      - name: Build MSI
+        shell: pwsh
+        run: |
+          wix build installer/Product.wxs `
+            -d PublishDir="$PWD/artifacts/publish" `
+            -ext WixToolset.UI.wixext `
+            -arch x64 `
+            -o artifacts/CricZTV-Preview-x64.msi
+      - name: Upload EXE and MSI
         uses: actions/upload-artifact@v4
         with:
-          name: CricZTV-Windows-x64-Preview
-          path: artifacts/publish/**
+          name: CricZTV-Windows11-x64-preview
+          path: |
+            artifacts/publish/CricZTV.exe
+            artifacts/CricZTV-Preview-x64.msi
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30

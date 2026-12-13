@@ -1,13 +1,11 @@
-**/bin/
-**/obj/
+# Build artifacts
+bin/
+obj/
+dist/
+*.user
+*.suo
+*.db
+*.log
+_re_workspace/
 .vs/
-.idea/
-input/
-analysis/decoded/
-analysis/jadx/
-artifacts/
-*.apk
-*.aab
-*.keystore
-*.jks
-.env
+TestResults/

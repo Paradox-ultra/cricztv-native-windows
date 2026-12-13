@@ -1,60 +1,37 @@
-# CricZTV — Native Windows Reconstruction (Phase 0)
+# CricZ TV — Native Windows 11 x64 Reconstruction
 
-This is a **native Windows reconstruction workspace**, not an Android emulator wrapper.
+A genuine native Windows 11 x64 desktop reconstruction of the **CricZ TV (`com.pro.cricztv` v7.0)** Android application, built from static reverse-engineering of `base.apk` using **REA**, **Apktool**, and **JADX**.
 
-## Status
+> **Important:** This is a native .NET 8 WPF + LibVLC Windows x64 application—**not** an Android emulator, Android subsystem, APK launcher, or WebView wrapper.
 
-- [x] Initial APK archive inspection and static DEX string indicators.
-- [x] Native Windows WPF shell.
-- [x] Windows x64 GitHub Actions build workflow for a self-contained EXE and MSI preview installer.
-- [ ] Full Apktool decode.
-- [ ] JADX decompilation and REA investigation.
-- [ ] Verified UI, API, authentication and playback reconstruction.
-- [ ] Feature-complete Windows release and device testing.
+---
 
-The uploaded APK is intentionally excluded from this public repository. Place your own authorized copy at `input/base.apk` to run the local analysis script.
+## Key Features Reconstructed
 
-## Initial APK evidence
+- **Original CricZ TV Visual Identity:** `#08C7D6` cyan accent, `#121212`/`#1A1A1A`/`#212121` dark surfaces, extracted `icon.jpg`, `alata_regular.ttf` & `roboto_medium_numbers.ttf` fonts, and exact SVG vector icons from the APK.
+- **Splash & Honest Backend Diagnostics:** Probes the configured API host (`https://hshshebegge.store/` by default) on startup and offers **Retry**, **Continue in Local / IPTV Mode**, **Website**, and **Telegram** when the remote backend is unreachable.
+- **Navigation Shell:** Collapsible sidebar drawer, top toolbar (`Favourite Channels`, `Refresh`, `Search..`), and 3-tab bottom bar (`Sports`, `Live Events`, `Categories`).
+- **Playlists / IPTV:** Full support for **M3U/M3U8 URLs**, **Local M3U/M3U8 Files**, and **Xtream Codes (`player_api.php`)**, with Edit/Delete, group-title tabs, searchable **Choose** group dialog, and channel search.
+- **Network Stream Player:** Supports custom **Cookie**, **Referer**, **Origin**, **User-Agent** presets (`Chrome(PC)`, `IE(PC)`, `Firefox(PC)`, `Chrome(Android)`, `Dalvik`, `VLC`, `Custom`), and local SQLite history (`ns_data`), backed by an internal loopback HTTP header proxy (`127.0.0.1`).
+- **Favourite Channels:** Persistent local SQLite storage (`fav_channels`) with one-click star toggling.
+- **Native Windows Media Player (`LibVLC` x64):**
+  - Supports HLS (`.m3u8`), MPEG-DASH (`.mpd`), MPEG-TS (`.ts`), MP4, MKV, AV1, HEVC, and H.264.
+  - Full-screen playback (`F` / `F11` / double-click), Seek, ±10s Rewind/Fast-Forward, Mute/Volume slider, Lock Controls (`L`), Resize modes (`Fit`, `Fill`, `Crop`), Audio/Subtitle/Speed track dialog, and **Force Low Quality (`<= 480p`)**.
+  - **Floating / PiP Player:** Borderless always-on-top draggable mini-player (supports up to **5 simultaneous floating windows** matching `FloatingPlayer.java`).
+- **Custom Compatible Feeds:** Configure a custom `api_host` or JSON feed URL in **Backend / Feed Settings** to populate Live Events (with real-time countdown/elapsed timers and `All/Live/Upcoming/Finished` chips), Categories, and Highlights.
 
-- APK archive: approximately 13.72 MiB.
-- DEX files: `classes.dex`, `classes2.dex`.
-- Package/class indicators include `com.pro.cricztv`.
-- Activity indicators: `SplashActivity`, `MainActivity`, `PlayerActivity`, `LandscapeActivity`, `TvActivity`.
-- Media indicators: AndroidX Media3 ExoPlayer, HLS and DASH.
-- Firebase indicators: Analytics, Messaging, Remote Config.
-- Native `.so` libraries are ARM64/ARM32 Android libraries, not Windows x64 binaries.
+---
 
-See `analysis/INITIAL_FINDINGS.md`. These are static indicators, not a complete behavioral analysis.
+## Documentation
 
-## Reverse-engineering tools
+- [Reverse-Engineering Findings](docs/REVERSE_ENGINEERING.md)
+- [Architecture & Feature Parity Matrix](docs/ARCHITECTURE.md)
+- [Build, Testing & Packaging Guide](docs/BUILD_AND_TEST.md)
 
-- [REA](https://github.com/morluto/rea) for guided investigation.
-- [Apktool](https://github.com/iBotPeaches/Apktool) for resources and Smali.
-- [JADX](https://github.com/skylot/jadx) for DEX decompilation.
+---
 
-Apktool and REA do not convert Android code to Windows. The Windows application must be implemented natively from verified behavior.
+## Honest Limitations & Backend Status
 
-## Decode on Windows
-
-Requirements: Windows 11 x64, Java, Apktool JAR, JADX, .NET 8 SDK and Visual Studio 2022.
-
-Put the APK at `input/base.apk`, set `APKTOOL_JAR` and `JADX_BIN`, then run:
-
-```powershell
-Set-ExecutionPolicy -Scope Process Bypass
-.\tools\decode-apk.ps1
-```
-
-## Native Windows app
-
-The current starter is a native WPF desktop shell targeting `net8.0-windows`. It does not use an emulator, Android runtime, ADB or APK launcher. It is not yet feature-complete; backend URLs, credentials, stream sources and DRM behavior are not guessed or bypassed.
-
-## Build locally
-
-```powershell
-dotnet publish .\src\CricZTV.Windows\CricZTV.Windows.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true
-```
-
-## GitHub Actions preview build
-
-Pushes affecting `src/`, `installer/` or `.github/workflows/windows-build.yml` trigger a Windows x64 build. The workflow publishes a self-contained EXE and packages it into an MSI. The artifacts are **preview builds of the current UI shell**, not a feature-complete recreation.
+- The original APK protects proprietary API endpoint paths and string secrets inside `libaarvik.so` (`noxid.fox.sckit.VMPPBridge`) + `assets/mxapk` (`SckitVMP`), and the default remote config endpoints (`https://hshshebegge.store/`, `https://cricztv.live/`) time out as offline.
+- No channel lists, events, or stream URLs are fabricated or hardcoded. All video playback uses legitimate user-supplied M3U/M3U8 playlists, Xtream Codes servers, Network Streams, or a user-configured compatible JSON feed.
+- Commercial DRM bypass (Widevine/PlayReady) is not implemented.

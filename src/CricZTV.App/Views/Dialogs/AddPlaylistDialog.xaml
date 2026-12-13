@@ -1,0 +1,43 @@
+<Window x:Class="CricZTV.App.Views.Dialogs.AddPlaylistDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Playlist" Width="460" SizeToContent="Height"
+        WindowStartupLocation="CenterOwner" ResizeMode="NoResize"
+        Background="{StaticResource ToolbarBrush}">
+    <Border BorderBrush="{StaticResource AppColorBrush}" BorderThickness="1" Padding="20">
+        <StackPanel>
+            <TextBlock x:Name="HeaderText" Text="Add Playlist"
+                       Foreground="{StaticResource WhiteBrush}" FontSize="18" FontWeight="Bold"
+                       Margin="0,0,0,14" />
+
+            <TextBlock Text="Playlist Title" Foreground="{StaticResource Gray77Brush}" FontSize="12" Margin="0,0,0,4" />
+            <TextBox x:Name="TitleBox" Style="{StaticResource DarkTextBoxStyle}" Margin="0,0,0,12" />
+
+            <TextBlock x:Name="UrlLabel" Text="Playlist URL or File Path" Foreground="{StaticResource Gray77Brush}" FontSize="12" Margin="0,0,0,4" />
+            <DockPanel Margin="0,0,0,12">
+                <Button x:Name="BrowseBtn" Content="Browse..." Style="{StaticResource OutlinedButtonStyle}"
+                        DockPanel.Dock="Right" Margin="8,0,0,0" Padding="10,6"
+                        Click="Browse_Click" Visibility="Collapsed" />
+                <TextBox x:Name="UrlBox" Style="{StaticResource DarkTextBoxStyle}" />
+            </DockPanel>
+
+            <StackPanel x:Name="XtreamPanel" Visibility="Collapsed">
+                <TextBlock Text="Username" Foreground="{StaticResource Gray77Brush}" FontSize="12" Margin="0,0,0,4" />
+                <TextBox x:Name="UsernameBox" Style="{StaticResource DarkTextBoxStyle}" Margin="0,0,0,12" />
+
+                <TextBlock Text="Password" Foreground="{StaticResource Gray77Brush}" FontSize="12" Margin="0,0,0,4" />
+                <TextBox x:Name="PasswordBox" Style="{StaticResource DarkTextBoxStyle}" Margin="0,0,0,12" />
+            </StackPanel>
+
+            <TextBlock x:Name="ErrorText" Foreground="{StaticResource RedBrush}" FontSize="12"
+                       Visibility="Collapsed" Margin="0,0,0,10" TextWrapping="Wrap" />
+
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,6,0,0">
+                <Button Content="Cancel" Style="{StaticResource OutlinedButtonStyle}"
+                        Click="Cancel_Click" Margin="0,0,10,0" Width="90" />
+                <Button Content="Save" Style="{StaticResource CyanButtonStyle}"
+                        Click="Save_Click" Width="90" IsDefault="True" />
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</Window>

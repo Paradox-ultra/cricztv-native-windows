@@ -1,0 +1,39 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+    <AssemblyName>CricZTV</AssemblyName>
+    <RootNamespace>CricZTV.App</RootNamespace>
+    <Version>7.0.0</Version>
+    <Authors>Paradox-ultra</Authors>
+    <Product>CricZ TV</Product>
+    <Description>CricZ TV - Native Windows 11 x64 Reconstruction</Description>
+    <Platforms>x64;AnyCPU</Platforms>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\CricZTV.Core\CricZTV.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="LibVLCSharp" Version="3.9.1" />
+    <PackageReference Include="LibVLCSharp.WPF" Version="3.9.1" />
+    <PackageReference Include="VideoLAN.LibVLC.Windows" Version="3.0.21" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\icon.jpg" />
+    <Resource Include="Assets\app.ico" />
+    <Resource Include="Assets\all.png" />
+    <Resource Include="Assets\live_events.png" />
+    <Resource Include="Assets\telegram.png" />
+    <Resource Include="Assets\mode_fill.png" />
+    <Resource Include="Assets\mode_fit.png" />
+    <Resource Include="Assets\alata_regular.ttf" />
+    <Resource Include="Assets\roboto_medium_numbers.ttf" />
+  </ItemGroup>
+</Project>

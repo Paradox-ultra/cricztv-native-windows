@@ -1,0 +1,33 @@
+<Window x:Class="CricZTV.App.Views.Dialogs.LinksDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Select Link" Width="360" SizeToContent="Height" MaxHeight="440"
+        WindowStartupLocation="CenterOwner" ResizeMode="NoResize"
+        Background="{StaticResource ToolbarBrush}">
+    <Border BorderBrush="{StaticResource AppColorBrush}" BorderThickness="1" Padding="16">
+        <StackPanel>
+            <DockPanel Margin="0,0,0,12">
+                <TextBlock Text="Select Stream Link" Foreground="{StaticResource AppColorBrush}"
+                           FontSize="16" FontWeight="Bold" VerticalAlignment="Center" />
+                <Button Style="{StaticResource IconButtonStyle}" HorizontalAlignment="Right" Click="Close_Click">
+                    <Viewbox Width="14" Height="14">
+                        <Canvas Width="960" Height="960">
+                            <Path Data="{StaticResource GeoClose}" Fill="{StaticResource WhiteBrush}" />
+                        </Canvas>
+                    </Viewbox>
+                </Button>
+            </DockPanel>
+
+            <ListBox x:Name="LinksList" Background="{StaticResource Black90Brush}"
+                     Foreground="{StaticResource WhiteBrush}" BorderBrush="{StaticResource ArsenicBrush}"
+                     MaxHeight="300" FontSize="14" SelectionChanged="LinksList_SelectionChanged">
+                <ListBox.ItemContainerStyle>
+                    <Style TargetType="ListBoxItem">
+                        <Setter Property="Padding" Value="12,10" />
+                        <Setter Property="Cursor" Value="Hand" />
+                    </Style>
+                </ListBox.ItemContainerStyle>
+            </ListBox>
+        </StackPanel>
+    </Border>
+</Window>

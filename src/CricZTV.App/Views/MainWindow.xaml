@@ -363,7 +363,7 @@
                                                         <TextBlock Visibility="{Binding TimeVisibility}" Text="{Binding DisplayTime}"
                                                                    Foreground="{StaticResource WhiteBrush}" FontSize="11" FontWeight="Bold"
                                                                    HorizontalAlignment="Center" />
-                                                        <TextBlock Visibility="{Binding TimeVisibility}" Text="{Binding Model.StartDate}"
+                                                        <TextBlock Visibility="{Binding TimeVisibility}" Text="{Binding DisplayDate}"
                                                                    Foreground="{StaticResource AppColorBrush}" FontSize="10" FontWeight="Bold"
                                                                    HorizontalAlignment="Center" />
                                                     </StackPanel>

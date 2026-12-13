@@ -1,7 +1,7 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <Package Name="CricZ TV"
            Manufacturer="Paradox-ultra"
-           Version="7.0.1.0"
+           Version="7.0.2.0"
            UpgradeCode="B8F4E290-3C7A-4F6D-9B12-7E5A1204C977"
            Scope="perMachine">
     <MajorUpgrade DowngradeErrorMessage="A newer version of [ProductName] is already installed." />

@@ -107,8 +107,8 @@ public class ParserAndModelTests
     [Fact]
     public void LiveEventItem_LifecycleAndFormattingWork()
     {
-        var ist = TimeSpan.FromHours(5.5);
-        var now = new DateTimeOffset(2026, 12, 13, 15, 0, 0, ist);
+        var utc = TimeSpan.Zero;
+        var now = new DateTimeOffset(2026, 12, 13, 15, 0, 0, utc);
 
         var liveEvent = new LiveEventItem
         {
@@ -117,16 +117,16 @@ public class ParserAndModelTests
             EndDate = "13/12/2026",
             EndTime = "18:00:00"
         };
-        Assert.Equal(EventLifecycleStatus.Live, liveEvent.ComputeStatus(now, ist));
-        Assert.Equal("01:00:00", liveEvent.FormatStatusText(now, ist));
+        Assert.Equal(EventLifecycleStatus.Live, liveEvent.ComputeStatus(now, utc));
+        Assert.Equal("01:00:00", liveEvent.FormatStatusText(now, utc));
 
         var upcomingEvent = new LiveEventItem
         {
             StartDate = "13/12/2026",
             StartTime = "17:30:00"
         };
-        Assert.Equal(EventLifecycleStatus.Upcoming, upcomingEvent.ComputeStatus(now, ist));
-        Assert.Equal("Starts in 2 hours", upcomingEvent.FormatStatusText(now, ist));
+        Assert.Equal(EventLifecycleStatus.Upcoming, upcomingEvent.ComputeStatus(now, utc));
+        Assert.Equal("Starts in 2 hours", upcomingEvent.FormatStatusText(now, utc));
 
         var finishedEvent = new LiveEventItem
         {
@@ -135,8 +135,13 @@ public class ParserAndModelTests
             EndDate = "13/12/2026",
             EndTime = "13:00:00"
         };
-        Assert.Equal(EventLifecycleStatus.Finished, finishedEvent.ComputeStatus(now, ist));
-        Assert.Equal("Event Finished", finishedEvent.FormatStatusText(now, ist));
+        Assert.Equal(EventLifecycleStatus.Finished, finishedEvent.ComputeStatus(now, utc));
+        Assert.Equal("Event Finished", finishedEvent.FormatStatusText(now, utc));
+
+        var istZone = TimeZoneInfo.CreateCustomTimeZone("IST", TimeSpan.FromHours(5.5), "IST", "IST");
+        var (localDate, localTime) = liveEvent.FormatLocalStart(istZone, utc);
+        Assert.Equal("13/12/2026", localDate);
+        Assert.Equal("07:30 PM", localTime);
     }
 
     [Fact]

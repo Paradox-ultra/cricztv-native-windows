@@ -23,8 +23,8 @@ public sealed class LiveEventItem
     public string TeamBFlagUrl { get; set; } = string.Empty;
     public string StreamUrl { get; set; } = string.Empty;
     public string LinksEndpoint { get; set; } = string.Empty;
-    public string StartDate { get; set; } = string.Empty; // dd/MM/yyyy
-    public string StartTime { get; set; } = string.Empty; // HH:mm:ss
+    public string StartDate { get; set; } = string.Empty; // dd/MM/yyyy (UTC in live backend)
+    public string StartTime { get; set; } = string.Empty; // HH:mm:ss (UTC in live backend)
     public string? EndDate { get; set; }
     public string? EndTime { get; set; }
     public int HotFlag { get; set; } = -1; // 1 = HOT ribbon visible
@@ -33,11 +33,11 @@ public sealed class LiveEventItem
     public bool IsHot => HotFlag == 1;
 
     /// <summary>
-    /// Computes event lifecycle status against UTC+05:30 / configured reference time as in cc.a.p/q/r.
+    /// Computes event lifecycle status against UTC (cc.a.f/p/q/r timezone in the APK).
     /// </summary>
     public EventLifecycleStatus ComputeStatus(DateTimeOffset now, TimeSpan? sourceOffset = null)
     {
-        var offset = sourceOffset ?? TimeSpan.FromHours(5.5); // IST used by cricket feeds
+        var offset = sourceOffset ?? TimeSpan.Zero; // CricZ backend feed dates/times are UTC
         var nowInSource = now.ToOffset(offset).DateTime;
 
         if (TryParseDateTime(EndDate, EndTime, out var endDt) && nowInSource > endDt)
@@ -55,9 +55,37 @@ public sealed class LiveEventItem
         return EventLifecycleStatus.Upcoming;
     }
 
+    public bool IsWithinNext24Hours(DateTimeOffset now, TimeSpan? sourceOffset = null)
+    {
+        var offset = sourceOffset ?? TimeSpan.Zero;
+        var nowInSource = now.ToOffset(offset).DateTime;
+        if (!TryParseDateTime(StartDate, StartTime, out var startDt)) return false;
+        var delta = startDt - nowInSource;
+        return delta >= TimeSpan.Zero && delta <= TimeSpan.FromHours(24);
+    }
+
+    public DateTime? GetStartUtc(TimeSpan? sourceOffset = null)
+    {
+        if (!TryParseDateTime(StartDate, StartTime, out var startDt)) return null;
+        var offset = sourceOffset ?? TimeSpan.Zero;
+        return new DateTimeOffset(startDt, offset).UtcDateTime;
+    }
+
+    public (string LocalDate, string LocalTime) FormatLocalStart(TimeZoneInfo? targetTimeZone = null, TimeSpan? sourceOffset = null)
+    {
+        if (!TryParseDateTime(StartDate, StartTime, out var startDt))
+            return (StartDate, StartTime);
+
+        var offset = sourceOffset ?? TimeSpan.Zero;
+        var dto = new DateTimeOffset(startDt, offset);
+        var local = TimeZoneInfo.ConvertTime(dto, targetTimeZone ?? TimeZoneInfo.Local);
+        return (local.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture),
+                local.ToString("hh:mm tt", CultureInfo.InvariantCulture));
+    }
+
     public string FormatStatusText(DateTimeOffset now, TimeSpan? sourceOffset = null)
     {
-        var offset = sourceOffset ?? TimeSpan.FromHours(5.5);
+        var offset = sourceOffset ?? TimeSpan.Zero;
         var nowInSource = now.ToOffset(offset).DateTime;
         var status = ComputeStatus(now, sourceOffset);
 

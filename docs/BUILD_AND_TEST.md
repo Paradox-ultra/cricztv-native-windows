@@ -47,5 +47,5 @@ Publish a non-single-file self-contained folder for clean MSI packaging, then bu
 
 ```powershell
 dotnet publish src\CricZTV.App\CricZTV.App.csproj -c Release -r win-x64 --self-contained true -o dist\msi-stage
-wix build installer\CricZTV.wxs -arch x64 -d PublishDir="$((Resolve-Path dist\msi-stage).Path)" -d IconPath="$((Resolve-Path src\CricZTV.App\Assets\app.ico).Path)" -o dist\CricZTV-7.0.1-win-x64.msi
+wix build installer\CricZTV.wxs -arch x64 -d PublishDir="$((Resolve-Path dist\msi-stage).Path)" -d IconPath="$((Resolve-Path src\CricZTV.App\Assets\app.ico).Path)" -o dist\CricZTV-7.0.2-win-x64.msi
 ```

@@ -23,7 +23,8 @@ public sealed class EventCardVm
     public EventLifecycleStatus Lifecycle => Model.ComputeStatus(DateTimeOffset.UtcNow);
     public Visibility LiveBadgeVisibility => Lifecycle == EventLifecycleStatus.Live ? Visibility.Visible : Visibility.Collapsed;
     public Visibility TimeVisibility => Lifecycle == EventLifecycleStatus.Live ? Visibility.Collapsed : Visibility.Visible;
-    public string DisplayTime => Model.StartTime;
+    public string DisplayTime => Model.FormatLocalStart().LocalTime;
+    public string DisplayDate => Model.FormatLocalStart().LocalDate;
     public string StatusText => Model.FormatStatusText(DateTimeOffset.UtcNow);
 }
 
@@ -312,16 +313,29 @@ public partial class MainWindow : Window
         {
             new() { SportName = "All", TotalCount = _allEvents.Count }
         };
-        badges.AddRange(_allEvents
+        var sportPriority = new[]
+        {
+            "All", "Cricket", "Football", "Tennis", "Basketball", "Motorsport", "UFC", "Boxing", "American football", "Baseball"
+        };
+        var groupedBadges = _allEvents
             .GroupBy(e => e.Sport.Trim(), StringComparer.OrdinalIgnoreCase)
             .Select(g => new SportBadgeItem
             {
                 SportName = g.Key,
                 IconUrl = _eventCatIcons.GetValueOrDefault(g.Key, string.Empty),
                 TotalCount = g.Count()
-            }));
+            })
+            .OrderBy(b =>
+            {
+                var idx = Array.FindIndex(sportPriority, s => s.Equals(b.SportName, StringComparison.OrdinalIgnoreCase));
+                return idx >= 0 ? idx : int.MaxValue;
+            })
+            .ThenBy(b => b.SportName, StringComparer.OrdinalIgnoreCase);
+        badges.AddRange(groupedBadges);
         SportBadgesControl.ItemsSource = badges;
 
+        // Match ub.k.U() ordering in Android APK:
+        // 0 = Live + Hot, 1 = Live (chrono), 2 = Upcoming + Hot (<=24h), 3 = Upcoming (soonest first), 4 = Finished
         IEnumerable<LiveEventItem> filtered = bySport;
         if (_selectedLifecycleFilter.HasValue)
             filtered = filtered.Where(e => e.ComputeStatus(now) == _selectedLifecycleFilter.Value);
@@ -334,6 +348,19 @@ public partial class MainWindow : Window
                 e.Sport.Contains(query, StringComparison.OrdinalIgnoreCase) ||
                 e.Title.Contains(query, StringComparison.OrdinalIgnoreCase));
         }
+
+        filtered = filtered
+            .OrderBy(e =>
+            {
+                var st = e.ComputeStatus(now);
+                return st switch
+                {
+                    EventLifecycleStatus.Live => e.IsHot ? 0 : 1,
+                    EventLifecycleStatus.Upcoming => (e.IsHot && e.IsWithinNext24Hours(now)) ? 2 : 3,
+                    _ => 4
+                };
+            })
+            .ThenBy(e => e.GetStartUtc() ?? DateTime.MaxValue);
 
         var vms = filtered.Select(e => new EventCardVm { Model = e }).ToList();
         EventsItemsControl.ItemsSource = vms;

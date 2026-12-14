@@ -4,8 +4,24 @@ namespace CricZTV.RuntimeCore.Services;
 
 public sealed class ProfileProvisioner
 {
+    public static readonly string[] BluetoothPackages =
+    [
+        "com.android.bluetooth",
+        "com.google.android.bluetooth",
+        "com.android.bluetoothmidiservice"
+    ];
+
+    public static readonly string[] OptionalGmsPackages =
+    [
+        "com.google.android.gms",
+        "com.google.android.gsf"
+    ];
+
     public static readonly string[] StrippablePackages =
     [
+        "com.android.bluetooth",
+        "com.google.android.bluetooth",
+        "com.android.bluetoothmidiservice",
         "com.android.vending",
         "com.android.chrome",
         "com.google.android.youtube",
@@ -50,6 +66,11 @@ public sealed class ProfileProvisioner
         Directory.CreateDirectory(_config.ProfileDir);
         Directory.CreateDirectory(AvdDirectory);
 
+        if (!_config.UseFastSnapshot)
+        {
+            CleanupSnapshotArtifacts();
+        }
+
         var apiLevel = ReadApiLevelFromBuildProp(Path.Combine(_config.SystemDir, "build.prop"));
         var iniContent =
             $"avd.ini.encoding=UTF-8\n" +
@@ -59,6 +80,8 @@ public sealed class ProfileProvisioner
         File.WriteAllText(IniFilePath, iniContent);
 
         var sysDirNorm = _config.SystemDir.TrimEnd('\\', '/') + "\\";
+        var forceCold = _config.UseFastSnapshot ? "no" : "yes";
+        var forceFast = _config.UseFastSnapshot ? "yes" : "no";
         var configContent =
             $"AvdId=CricZTV\n" +
             $"avd.ini.displayname=CricZTV MicroRuntime\n" +
@@ -70,7 +93,7 @@ public sealed class ProfileProvisioner
             $"hw.cpu.arch=x86_64\n" +
             $"hw.cpu.ncore={_config.CpuCores}\n" +
             $"hw.ramSize={_config.RamMb}\n" +
-            $"vm.heapSize=512\n" +
+            $"vm.heapSize={_config.VmHeapMb}\n" +
             $"disk.dataPartition.size=2048M\n" +
             $"hw.lcd.width={_config.DisplayWidth}\n" +
             $"hw.lcd.height={_config.DisplayHeight}\n" +
@@ -96,8 +119,8 @@ public sealed class ProfileProvisioner
             $"hw.mainKeys=no\n" +
             $"hw.trackBall=no\n" +
             $"hw.sdCard=no\n" +
-            $"fastboot.forceColdBoot=no\n" +
-            $"fastboot.forceFastBoot=yes\n" +
+            $"fastboot.forceColdBoot={forceCold}\n" +
+            $"fastboot.forceFastBoot={forceFast}\n" +
             $"runtime.network.latency=none\n" +
             $"runtime.network.speed=full\n" +
             $"showDeviceFrame=no\n" +
@@ -107,28 +130,106 @@ public sealed class ProfileProvisioner
 
     public async Task ApplyRuntimeStrippingAndTabletPolicyAsync(CancellationToken ct = default)
     {
-        if (!_config.RuntimeStripped)
+        if (_config.ProfileProvisionVersion < RuntimeConfig.TargetProfileProvisionVersion || !_config.RuntimeStripped)
         {
             foreach (var pkg in StrippablePackages)
             {
                 ct.ThrowIfCancellationRequested();
-                await _adb.ShellAsync($"pm disable-user --user 0 {pkg}", 6000, ct);
+                await _adb.ShellAsync($"pm disable-user --user 0 {pkg}; am force-stop {pkg}", 6000, ct);
             }
+
+            if (!_config.EnableGms)
+            {
+                foreach (var gmsPkg in OptionalGmsPackages)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    await _adb.ShellAsync($"pm disable-user --user 0 {gmsPkg}; am force-stop {gmsPkg}", 6000, ct);
+                }
+            }
+
             _config.RuntimeStripped = true;
+            _config.ProfileProvisionVersion = RuntimeConfig.TargetProfileProvisionVersion;
             _config.Save();
         }
+        else if (_config.EnableGms)
+        {
+            foreach (var gmsPkg in OptionalGmsPackages)
+            {
+                await _adb.ShellAsync($"pm enable {gmsPkg}", 5000, ct);
+            }
+        }
 
-        // Enforce tablet landscape immersive display (no Android status/nav bar, no cling dialog, stay awake)
+        await EnsureBluetoothSuppressedAsync(ct);
+
+        // Enforce tablet landscape immersive display, disable costly animations, stay awake
+        var wmCmds = TabletDisplayManager.BuildWmCommands(_config.DisplayWidth, _config.DisplayHeight, _config.DisplayDpi);
         await _adb.ShellAsync(
-            "settings put global policy_control immersive.full=*;" +
-            "settings put secure immersive_mode_confirmations confirmed;" +
-            "settings put system accelerometer_rotation 0;" +
-            "settings put system user_rotation 0;" +
-            "settings put system screen_off_timeout 2147483647;" +
-            "svc power stayon true;" +
-            "wm dismiss-keyguard",
-            10000,
+            $"settings put global bluetooth_on 0;" +
+            $"settings put global policy_control immersive.full=*;" +
+            $"settings put secure immersive_mode_confirmations confirmed;" +
+            $"settings put global window_animation_scale 0;" +
+            $"settings put global transition_animation_scale 0;" +
+            $"settings put global animator_duration_scale 0;" +
+            $"settings put system accelerometer_rotation 0;" +
+            $"settings put system user_rotation 0;" +
+            $"settings put system screen_off_timeout 2147483647;" +
+            $"svc power stayon true;" +
+            $"wm dismiss-keyguard;" +
+            $"{wmCmds}",
+            12000,
             ct);
+    }
+
+    public async Task<bool> VerifyBluetoothDisabledAsync(CancellationToken ct = default)
+    {
+        var btSetting = await _adb.ShellAsync("settings get global bluetooth_on", 4000, ct);
+        var btServices = await _adb.ShellAsync("dumpsys activity services bluetooth", 5000, ct);
+        var settingZero = btSetting.ExitCode == 0 && btSetting.StdOut.Trim() == "0";
+        if (!settingZero || btServices.ExitCode != 0)
+        {
+            return false;
+        }
+
+        // ConnectionRecord entries for disabled packages remain marked DEAD; only fail if a live ServiceRecord exists.
+        var hasLiveBtService = btServices.StdOut.Split('\n').Any(line =>
+            !line.Contains("DEAD", StringComparison.OrdinalIgnoreCase) &&
+            (line.Contains("ServiceRecord", StringComparison.OrdinalIgnoreCase) ||
+             line.Contains("ProcessRecord", StringComparison.OrdinalIgnoreCase)) &&
+            (line.Contains("AdapterService", StringComparison.OrdinalIgnoreCase) ||
+             line.Contains("GattService", StringComparison.OrdinalIgnoreCase)));
+
+        return !hasLiveBtService;
+    }
+
+    public async Task EnsureBluetoothSuppressedAsync(CancellationToken ct = default)
+    {
+        if (await VerifyBluetoothDisabledAsync(ct))
+        {
+            return;
+        }
+
+        foreach (var btPkg in BluetoothPackages)
+        {
+            ct.ThrowIfCancellationRequested();
+            await _adb.ShellAsync($"pm disable-user --user 0 {btPkg}; am force-stop {btPkg}", 6000, ct);
+        }
+        await _adb.ShellAsync("settings put global bluetooth_on 0", 4000, ct);
+    }
+
+    private void CleanupSnapshotArtifacts()
+    {
+        try
+        {
+            var ramImg = Path.Combine(AvdDirectory, "ram.img");
+            if (File.Exists(ramImg)) File.Delete(ramImg);
+
+            var snapshotsDir = Path.Combine(AvdDirectory, "snapshots");
+            if (Directory.Exists(snapshotsDir)) Directory.Delete(snapshotsDir, true);
+        }
+        catch
+        {
+            // Best-effort cleanup of stale snapshot artifacts.
+        }
     }
 
     private static string ReadApiLevelFromBuildProp(string buildPropPath)

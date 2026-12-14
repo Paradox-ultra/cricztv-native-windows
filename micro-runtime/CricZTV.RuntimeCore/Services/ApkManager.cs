@@ -76,8 +76,9 @@ public sealed class ApkManager
             ct);
     }
 
-    public async Task LaunchCricZAsync(CancellationToken ct = default)
+    public async Task LaunchCricZAsync(bool forceRestart = false, CancellationToken ct = default)
     {
-        await _adb.ShellAsync($"am start -W -S -n {_config.LaunchActivity}", 15000, ct);
+        var restartFlag = forceRestart ? "-S " : string.Empty;
+        await _adb.ShellAsync($"am start -W {restartFlag}-n {_config.LaunchActivity}", 15000, ct);
     }
 }

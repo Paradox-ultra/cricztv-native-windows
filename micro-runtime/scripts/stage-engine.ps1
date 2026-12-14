@@ -1,104 +1,122 @@
 param(
-    [string]$AndroidSdkPath = (Join-Path $env:LOCALAPPDATA "Android\Sdk"),
-    [string]$ScrcpySourcePath = "C:\Users\chinm\Documents\CricZTV-Android-Runner\scrcpy",
     [Parameter(Mandatory = $true)]
-    [string]$OutputEngineDir
+    [string]$OutputDir,
+    [string]$AndroidSdkDir = "$env:LOCALAPPDATA\Android\Sdk",
+    [string]$ScrcpyDir = ""
 )
 
 $ErrorActionPreference = "Stop"
 
-$emuDir = Join-Path $AndroidSdkPath "emulator"
-if (-not (Test-Path (Join-Path $emuDir "emulator.exe"))) {
-    throw "Android emulator binary not found under $emuDir"
-}
-if (-not (Test-Path (Join-Path $ScrcpySourcePath "scrcpy.exe"))) {
-    throw "scrcpy binary not found under $ScrcpySourcePath"
+if (-not (Test-Path "$AndroidSdkDir\emulator\emulator.exe")) {
+    throw "Android emulator SDK not found at $AndroidSdkDir\emulator"
 }
 
-if (Test-Path $OutputEngineDir) {
-    Remove-Item $OutputEngineDir -Recurse -Force
+if ([string]::IsNullOrWhiteSpace($ScrcpyDir)) {
+    $cmd = Get-Command scrcpy.exe -ErrorAction SilentlyContinue
+    if ($cmd) { $ScrcpyDir = Split-Path $cmd.Source -Parent }
 }
-New-Item -ItemType Directory -Path $OutputEngineDir -Force | Out-Null
+if ([string]::IsNullOrWhiteSpace($ScrcpyDir)) {
+    $wingetScrcpy = Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\Genymobile.scrcpy*" -Directory -ErrorAction SilentlyContinue |
+        Select-Object -First 1
+    if ($wingetScrcpy) {
+        $found = Get-ChildItem $wingetScrcpy.FullName -Filter "scrcpy.exe" -Recurse -File | Select-Object -First 1
+        if ($found) { $ScrcpyDir = $found.DirectoryName }
+    }
+}
+if ([string]::IsNullOrWhiteSpace($ScrcpyDir)) {
+    $toolsCache = Join-Path (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent) "dist\tools\scrcpy"
+    $cachedExe = Get-ChildItem $toolsCache -Filter "scrcpy.exe" -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($cachedExe) {
+        $ScrcpyDir = $cachedExe.DirectoryName
+    } else {
+        Write-Host "Downloading official Genymobile/scrcpy win64 release into $toolsCache..."
+        New-Item -ItemType Directory -Force -Path $toolsCache | Out-Null
+        $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/Genymobile/scrcpy/releases/latest" -Headers @{ "User-Agent" = "CricZTV-Build" }
+        $asset = $rel.assets | Where-Object { $_.name -match "^scrcpy-win64-.*\.zip$" } | Select-Object -First 1
+        if (-not $asset) { throw "Could not find scrcpy-win64 zip asset in latest Genymobile/scrcpy release." }
+        $zipTmp = Join-Path $toolsCache $asset.name
+        Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $zipTmp -UseBasicParsing
+        Expand-Archive -Path $zipTmp -DestinationPath $toolsCache -Force
+        Remove-Item $zipTmp -Force -ErrorAction SilentlyContinue
+        $cachedExe = Get-ChildItem $toolsCache -Filter "scrcpy.exe" -Recurse -File | Select-Object -First 1
+        if ($cachedExe) { $ScrcpyDir = $cachedExe.DirectoryName }
+    }
+}
+if ([string]::IsNullOrWhiteSpace($ScrcpyDir) -or -not (Test-Path "$ScrcpyDir\scrcpy.exe")) {
+    throw "scrcpy binaries not found. Pass -ScrcpyDir explicitly."
+}
 
-# 1. Core headless emulator & disk tools (excluding Qt GUI, 3D room macros, skins, validation layers)
-$rootBins = @(
-    "emulator.exe",
-    "emulator-check.exe",
-    "qemu-img.exe",
-    "e2fsck.exe",
-    "resize2fs.exe",
-    "tune2fs.exe",
-    "LICENSE",
-    "NOTICE.txt",
-    "source.properties",
-    "package.xml"
-)
-foreach ($f in $rootBins) {
-    $src = Join-Path $emuDir $f
+Write-Host "Staging minimal CricZTV MicroRuntime engine from:"
+Write-Host "  SDK   : $AndroidSdkDir"
+Write-Host "  scrcpy: $ScrcpyDir"
+Write-Host "  Dest  : $OutputDir"
+
+if (Test-Path $OutputDir) { Remove-Item $OutputDir -Recurse -Force }
+New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
+
+# 1. Core emulator/QEMU executables & DLLs (omit 15 MB emulator-check.exe; WhpxDetector uses WinHvPlatform P/Invoke directly)
+$emuDir = "$AndroidSdkDir\emulator"
+foreach ($exe in @("emulator.exe", "crashpad_handler.exe", "netsimd.exe", "qemu-img.exe", "e2fsck.exe", "resize2fs.exe", "tune2fs.exe")) {
+    $src = Join-Path $emuDir $exe
     if (Test-Path $src) {
-        Copy-Item $src -Destination $OutputEngineDir -Force
+        Copy-Item $src -Destination $OutputDir -Force
+    }
+}
+Copy-Item "$emuDir\*.dll" -Destination $OutputDir -Force
+if (Test-Path "$emuDir\bin64") {
+    Copy-Item "$emuDir\bin64" -Destination "$OutputDir\bin64" -Recurse -Force
+}
+if (Test-Path "$emuDir\resources") {
+    Copy-Item "$emuDir\resources" -Destination "$OutputDir\resources" -Recurse -Force
+}
+
+# 2. Headless QEMU x86_64 hypervisor binary + CRT DLLs (skip Qt GUI qemu-system-x86_64.exe)
+$qemuSub = "$OutputDir\qemu\windows-x86_64"
+New-Item -ItemType Directory -Force -Path $qemuSub | Out-Null
+Copy-Item "$emuDir\qemu\windows-x86_64\qemu-system-x86_64-headless.exe" -Destination $qemuSub -Force
+Copy-Item "$emuDir\qemu\windows-x86_64\*.dll" -Destination $qemuSub -Force -ErrorAction SilentlyContinue
+
+# 3. Runtime graphics DLLs (skip 243 MB lib64\qt UI directory)
+$lib64Dst = "$OutputDir\lib64"
+New-Item -ItemType Directory -Force -Path $lib64Dst | Out-Null
+Copy-Item "$emuDir\lib64\*.dll" -Destination $lib64Dst -Force -ErrorAction SilentlyContinue
+foreach ($gDir in @("gles_angle", "gles_swiftshader")) {
+    if (Test-Path "$emuDir\lib64\$gDir") {
+        Copy-Item "$emuDir\lib64\$gDir" -Destination "$lib64Dst\$gDir" -Recurse -Force
+    }
+}
+if (Test-Path "$emuDir\lib64\vulkan") {
+    $vkDst = "$lib64Dst\vulkan"
+    New-Item -ItemType Directory -Force -Path $vkDst | Out-Null
+    foreach ($vkFile in @("vulkan-1.dll", "vk_swiftshader.dll")) {
+        $vkSrc = "$emuDir\lib64\vulkan\$vkFile"
+        if (Test-Path $vkSrc) {
+            Copy-Item $vkSrc -Destination $vkDst -Force
+        }
     }
 }
 
-Get-ChildItem $emuDir -File -Filter "*.dll" | Copy-Item -Destination $OutputEngineDir -Force
+# 4. QEMU BIOS & hardware firmware tables (avoid nesting pc-bios\pc-bios!)
+$libDst = "$OutputDir\lib"
+New-Item -ItemType Directory -Force -Path $libDst | Out-Null
+Get-ChildItem "$emuDir\lib" -File | ForEach-Object { Copy-Item $_.FullName -Destination $libDst -Force }
+Copy-Item "$emuDir\lib\pc-bios" -Destination "$libDst\" -Recurse -Force
 
-# 2. Headless QEMU x86_64 binary + MSVC runtime
-$qemuOut = Join-Path $OutputEngineDir "qemu\windows-x86_64"
-New-Item -ItemType Directory -Path $qemuOut -Force | Out-Null
-$qemuSrc = Join-Path $emuDir "qemu\windows-x86_64"
-Copy-Item (Join-Path $qemuSrc "qemu-system-x86_64-headless.exe") -Destination $qemuOut -Force
-Get-ChildItem $qemuSrc -File -Filter "*.dll" | Copy-Item -Destination $qemuOut -Force
+# 5. Embedded display/audio bridge (scrcpy, excluding duplicate adb binary)
+$scrcpyDst = "$OutputDir\scrcpy"
+New-Item -ItemType Directory -Force -Path $scrcpyDst | Out-Null
+Get-ChildItem $ScrcpyDir -File | Where-Object { $_.Name -notin @("adb.exe", "AdbWinApi.dll", "AdbWinUsbApi.dll", "scrcpy-console.bat", "scrcpy-noconsole.vbs") } |
+    ForEach-Object { Copy-Item $_.FullName -Destination $scrcpyDst -Force }
 
-# 3. Minimal lib64 (gfxstream, ANGLE, Vulkan loader, SwiftShader fallback; NO 300MB+ Qt6WebEngine)
-$lib64Out = Join-Path $OutputEngineDir "lib64"
-New-Item -ItemType Directory -Path $lib64Out -Force | Out-Null
-Get-ChildItem (Join-Path $emuDir "lib64") -File -Filter "*.dll" | Copy-Item -Destination $lib64Out -Force
-
-foreach ($sub in @("gles_angle", "gles_swiftshader")) {
-    $srcSub = Join-Path $emuDir "lib64\$sub"
-    if (Test-Path $srcSub) {
-        Copy-Item $srcSub -Destination (Join-Path $lib64Out $sub) -Recurse -Force
+# 6. Isolated Android Debug Bridge (adb.exe)
+$ptDst = "$OutputDir\platform-tools"
+New-Item -ItemType Directory -Force -Path $ptDst | Out-Null
+foreach ($f in @("adb.exe", "AdbWinApi.dll", "AdbWinUsbApi.dll")) {
+    $src = "$AndroidSdkDir\platform-tools\$f"
+    if (Test-Path $src) {
+        Copy-Item $src -Destination $ptDst -Force
     }
 }
 
-$vkOut = Join-Path $lib64Out "vulkan"
-New-Item -ItemType Directory -Path $vkOut -Force | Out-Null
-foreach ($vkFile in @("vulkan-1.dll", "vk_swiftshader.dll", "vk_swiftshader_icd.json")) {
-    $srcVk = Join-Path $emuDir "lib64\vulkan\$vkFile"
-    if (Test-Path $srcVk) {
-        Copy-Item $srcVk -Destination $vkOut -Force
-    }
-}
-
-# 4. Minimal lib config & pc-bios
-$libOut = Join-Path $OutputEngineDir "lib"
-New-Item -ItemType Directory -Path $libOut -Force | Out-Null
-foreach ($libFile in @("advancedFeatures.ini", "hardware-properties.ini", "ca-bundle.pem", "emu-original-feature-flags.protobuf", "emulator_access.json", "hostapd.conf")) {
-    $srcLib = Join-Path $emuDir "lib\$libFile"
-    if (Test-Path $srcLib) {
-        Copy-Item $srcLib -Destination $libOut -Force
-    }
-}
-Copy-Item (Join-Path $emuDir "lib\pc-bios") -Destination (Join-Path $libOut "pc-bios") -Recurse -Force
-
-# 5. scrcpy + ADB (single shared adb.exe inside scrcpy/ and linked/referenced by platform-tools/)
-$scrcpyOut = Join-Path $OutputEngineDir "scrcpy"
-New-Item -ItemType Directory -Path $scrcpyOut -Force | Out-Null
-foreach ($item in Get-ChildItem $ScrcpySourcePath -File) {
-    if ($item.Name -notin @("open_a_terminal_here.bat", "scrcpy-noconsole.vbs", "adb.exe", "AdbWinApi.dll", "AdbWinUsbApi.dll")) {
-        Copy-Item $item.FullName -Destination $scrcpyOut -Force
-    }
-}
-
-# Also place adb in platform-tools/ for emulator compatibility if needed
-$ptOut = Join-Path $OutputEngineDir "platform-tools"
-New-Item -ItemType Directory -Path $ptOut -Force | Out-Null
-foreach ($adbFile in @("adb.exe", "AdbWinApi.dll", "AdbWinUsbApi.dll")) {
-    $srcAdb = Join-Path $ScrcpySourcePath $adbFile
-    if (Test-Path $srcAdb) {
-        Copy-Item $srcAdb -Destination $ptOut -Force
-    }
-}
-
-$totalBytes = (Get-ChildItem $OutputEngineDir -Recurse -File | Measure-Object Length -Sum).Sum
-Write-Output ("Staged CricZTV Runtime Engine: {0:N2} MB ({1:N0} bytes) at {2}" -f ($totalBytes / 1MB), $totalBytes, $OutputEngineDir)
+$totalBytes = (Get-ChildItem $OutputDir -Recurse -File | Measure-Object Length -Sum).Sum
+Write-Host ("Staged Runtime\Engine complete: {0:N2} MB" -f ($totalBytes / 1MB))

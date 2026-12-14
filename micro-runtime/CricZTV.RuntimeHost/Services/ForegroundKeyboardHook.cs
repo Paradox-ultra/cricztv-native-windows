@@ -13,6 +13,7 @@ public sealed class ForegroundKeyboardHook : IDisposable
     private const int WM_KEYDOWN = 0x0100;
     private const int WM_SYSKEYDOWN = 0x0104;
     private const uint GA_ROOT = 2;
+    private const uint GW_OWNER = 4;
 
     private readonly IntPtr _rootHwnd;
     private readonly Func<int, bool> _onKeyDown;
@@ -37,7 +38,8 @@ public sealed class ForegroundKeyboardHook : IDisposable
             if (fg != IntPtr.Zero)
             {
                 var root = GetAncestor(fg, GA_ROOT);
-                if (root == _rootHwnd || fg == _rootHwnd)
+                var owner = GetWindow(fg, GW_OWNER);
+                if (fg == _rootHwnd || root == _rootHwnd || owner == _rootHwnd)
                 {
                     var vkCode = Marshal.ReadInt32(lParam);
                     if (_onKeyDown(vkCode))
@@ -75,6 +77,9 @@ public sealed class ForegroundKeyboardHook : IDisposable
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetAncestor(IntPtr hwnd, uint gaFlags);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetWindow(IntPtr hwnd, uint uCmd);
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern IntPtr GetModuleHandle(string lpModuleName);

@@ -27,11 +27,20 @@ jobs:
       - name: Run MicroRuntime Unit Tests
         run: dotnet test micro-runtime/CricZTV.MicroRuntime.sln -c Release --no-build --verbosity normal
 
+      - name: Run Native Rust Installer Tests
+        working-directory: micro-runtime/native-installer
+        run: cargo test
+
+      - name: Build Native Installer Stub
+        working-directory: micro-runtime/native-installer
+        run: cargo build --release
+
       - name: Publish Standalone Host (CricZTV.exe)
         run: >
           dotnet publish micro-runtime/CricZTV.RuntimeHost/CricZTV.RuntimeHost.csproj
           -c Release -r win-x64 --self-contained true
           -p:PublishSingleFile=true
+          -p:EnableCompressionInSingleFile=true
           -p:IncludeNativeLibrariesForSelfExtract=true
           -p:IncludeAllContentForSelfExtract=true
           -p:DebugType=None -p:DebugSymbols=false

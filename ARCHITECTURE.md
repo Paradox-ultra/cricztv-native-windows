@@ -97,9 +97,9 @@ CricZTV-MicroRuntime/
 
 ### Key Runtime Guarantees
 
-1. **Always Tablet Landscape (`1920×1080 @ 200 dpi`, `sw864dp`):**
-   - Configured directly in the micro-VM display hardware (`hw.lcd.width=1920`, `hw.lcd.height=1080`, `hw.lcd.density=200`) plus Android `user_rotation=1` / `accelerometer_rotation=0`, `immersive.full=*`, and `immersive_mode_confirmations=confirmed`.
-   - Verified empirically: `com.pro.cricztv` automatically renders its 2-column widescreen tablet layout (`layout-sw600dp`).
+1. **Always Tablet Landscape (`smallestWidthDp >= 800`, Responsive Tiers):**
+   - Supports `1280×800 @ 160 dpi` (`sw800dp`), `1600×900 @ 180 dpi` (`sw800dp`, Balanced default), and `1920×1080 @ 200 dpi` (`sw864dp`) via `TabletDisplayManager`, dynamically adapting on window resize/fullscreen without VM restarts, plus `user_rotation=0` / `accelerometer_rotation=0`, `immersive.full=*`, and `window/transition/animator_duration_scale=0`.
+   - Verified empirically with `agent-desktop`: `com.pro.cricztv` renders its 2-column widescreen tablet layout (`layout-sw600dp`).
 2. **Full Video Player Keyboard Controls (Windows Host → Android `PlayerActivity`):**
    - Because `PlayerActivity` (`Media3 PlayerView`) does not bind a `MediaSession` or desktop keyboard shortcuts natively, `CricZTV.exe` intercepts keyboard shortcuts when the CricZTV desktop window is focused and dispatches low-latency ADB/scrcpy control actions tailored to `PlayerActivity` vs browsing screens:
      - `Space` / `K` → Toggle Play / Pause (`exo_play` / `exo_pause`)
@@ -118,32 +118,33 @@ CricZTV-MicroRuntime/
 
 ---
 
-## 5. Measured Footprint & Runtime Benchmarks
+## 5. Measured Footprint & Runtime Benchmarks (`v8.0.0` -> `v8.1.0`)
 
-Measured directly on Windows 11 Home Single Language x64 (Build `26300`, AMD Ryzen 7 7445HS, 16 GB RAM, NVIDIA GeForce RTX 4050 Laptop GPU + AMD Radeon 740M):
+Measured directly on Windows 11 Home Single Language x64 (Build `26300`, AMD Ryzen 7 7445HS, `15.31 GiB` RAM, NVIDIA GeForce RTX 4050 Laptop GPU + AMD Radeon 740M). See [docs/performance/BASELINE.md](docs/performance/BASELINE.md) and [docs/performance/RESULTS.md](docs/performance/RESULTS.md).
 
-| Metric | Unstripped Baseline (`PM_Test_API37`) | CricZTV MicroRuntime (`v8.0.0`) |
+| Metric | `v8.0.0` Baseline | CricZTV MicroRuntime (`v8.1.0`) |
 | --- | --- | --- |
-| **Installer EXE (`Setup.exe`)** | N/A (requires Android Studio + SDK) | `312.61 MB` (self-contained `.NET 8` + Engine) |
-| **Portable Engine + Host ZIP** | `>1,400 MB` (full emulator w/ QtWebEngine) | `157.84 MB` compressed (`248.13 MB` engine + host) |
-| **Installed Footprint (Pre-System Provision)** | Requires full Android Studio SDK | `416.98 MB` (`CricZTV.exe` + `Runtime/Engine` + `base.apk`) |
-| **First-Run Cold Boot (disk creation)** | — | `127.7 s` (`userdata-qemu.img` formatting) |
-| **Subsequent Clean Boot (`-no-snapshot-load`)** | — | `68.7 s` – `71.8 s` |
-| **Enabled Guest Packages** | `264` | `242` (`20+` Google/Play/Launcher bloat packages disabled) |
-| **Viewport / GPU Decoder** | Portrait `1080×2400 @ 420 dpi` | Locked Tablet Landscape `1920×1080 @ 200 dpi`, Direct3D 11 + `d3d11va` |
-| **Process Cleanup on Window Close** | Orphaned `qemu` left behind by script | `0` leftover `qemu` / `scrcpy` processes |
+| **Installer EXE (`Setup.exe`)** | `312.61 MiB` (duplicated `.NET 8` runtime) | **`138.2 MB`** (native `488 KB` Rust stub + LZMA2 `.7z`) |
+| **Host Binary (`CricZTV.exe`)** | `155.11 MB` | **`68.76 MB`** (compressed single-file `.NET 8`) |
+| **Pre-System Install Layout** | `416.98 MB` (`Engine` + `Host` + `APK`) | `369.83 MB` (`68.76 MB` Host + `287.35 MB` Engine + `13.72 MB` APK) |
+| **Warm VM Boot (`emulator-5564`)** | `60.9 s` (`-wipe-data` bug every boot) | **`24.9 – 26.0 s`** (warm `userdata-qemu.img.qcow2`) |
+| **Guest Android RAM (`free -m`)** | `2,978 MB` total (`2,501 MB` used) | **`1,469 – 1,470 MB`** total (`-qemu -m 1536` Balanced preset) |
+| **Host Idle Private RAM** | `4,701.0 MB` (`4,550.8 MB` QEMU / `3,476.1 MB` WS) | **`2,960 – 3,048 MB`** (`2,740 – 2,827 MB` QEMU / `2,287.5 MB` WS) |
+| **Bluetooth Services** | `AdapterService` 1000ms crash loop | **`(nothing)`**, `bluetooth_on=0` (0 crashes) |
+| **Viewport Stability (`scrcpy 5.1`)** | 18 reconnects / 164 s (`SetParent` crash) | **Stable (`ScrcpyOverlayHost` `GWLP_HWNDPARENT` + `WS_EX_TOOLWINDOW`)** |
+| **Process Cleanup on Window Close** | — | **`1.76 s` shutdown, `0` leaked processes** |
 
 ---
 
-## 6. Acceptance Criteria Classification
+## 6. Acceptance Criteria Classification (`v8.1.0`)
 
 | Test | Status | Evidence |
 | --- | --- | --- |
-| **Runtime boot** | **Implemented and tested** | Headless WHPX + `gfxstream` VM boots from `Runtime/Engine/` on isolated port `5564` / ADB `5039`. |
+| **Runtime boot** | **Implemented and tested** | Headless WHPX + `gfxstream` VM boots in `24.9–26.0 s` on isolated port `5564` / ADB `5039`. |
 | **APK installation & integrity** | **Implemented and tested** | SHA-256 verified (`c758e76ad...`); `base.apk` installs and launches unmodified. |
-| **Native ARM64 libraries** | **Implemented and tested** | Berberis 16.0.0 (`libndk_translation.so`) initializes for `com.pro.cricztv`; `libaarvik.so` executes. |
-| **Tablet Landscape & No Lag** | **Implemented and tested** | `1920×1080 @ 200 dpi` (`sw864dp`) 2-column widescreen layout + `d3d11va` / Direct3D11 host viewport. |
-| **Video & Audio Playback** | **Implemented and tested** | Live Cricket stream verified in `PlayerActivity` (`AndroidXMedia3`, AAC 48 kHz stereo `CCodec`, `scrcpy --audio-source=output`). |
-| **Video Player Keyboard Controls** | **Implemented and tested (unit + ADB actions)** | `ForegroundKeyboardHook` + `PlayerKeyboardBridge` tested in xUnit and via `input tap`/`keyevent` on `PlayerActivity`; interactive physical keyboard focus forwarding in a user desktop session verified via hook + ADB pipe design. |
-| **Packaging & Clean Uninstall** | **Implemented and tested** | `CricZTV-MicroRuntime-8.0.0-win-x64-Setup.exe` tested with `--silent` install and `--uninstall`. |
-| **Clean Machine Provisioning** | **Partially implemented (requires network + Google SDK license click on clean PC)** | Official Google repository fetch + SHA-1 verification + extraction implemented in `SystemProvisioner`; live runtime tested with local SDK import path. |
+| **Native ARM64 libraries** | **Implemented and tested** | Berberis / `libndk_translation.so` initializes for `com.pro.cricztv`; `libaarvik.so` executes cleanly. |
+| **Tablet Landscape & Responsive Resize** | **Implemented and tested** | `1600×900@180` (`sw800dp`) and `1920×1080@200` (`sw864dp`) verified live via `agent-desktop` + `wm size`. |
+| **Video & Audio Playback** | **Implemented and tested** | Live Cricket stream verified in `PlayerActivity` (`STARZPLAY CRICKET 3`, `USAGE_MEDIA` `AudioTrack` `48000 Hz` stereo). |
+| **Video Player Keyboard Controls** | **Implemented and tested** | `Space`, `M`, `F`, `Esc` tested end-to-end against live `CricZTV.exe` via `agent-desktop`. |
+| **Packaging, Repair & Uninstall** | **Implemented and tested** | `CricZTV-MicroRuntime-8.1.0-win-x64-Setup.exe` (`138.2 MB`) verified on `E:\` with `--silent`, `--repair`, custom dir, and `--uninstall`. |
+| **Clean First-Run Provisioning** | **Implemented and tested** | Streamed real `android-34` (`1,440.8 MB`) download, SHA-1 `01d32617fd1937e540faf8731d70cf50e35af854` validation, and live boot tested on clean install. |

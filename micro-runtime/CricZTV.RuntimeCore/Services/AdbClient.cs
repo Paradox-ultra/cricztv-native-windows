@@ -44,8 +44,61 @@ public sealed class AdbClient
 
     public async Task<string> GetForegroundActivityAsync(CancellationToken ct = default)
     {
-        var res = await ShellAsync("dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity'", 2500, ct);
-        return res.ExitCode == 0 ? res.StdOut : string.Empty;
+        // Never use shell pipe `| grep` on Android 14 sh (can segfault intermittently); filter in managed code.
+        var res = await ShellAsync("dumpsys activity activities", 3000, ct);
+        if (res.ExitCode != 0 || string.IsNullOrEmpty(res.StdOut))
+        {
+            return string.Empty;
+        }
+
+        foreach (var line in res.StdOut.Split('\n'))
+        {
+            if (line.Contains("topResumedActivity", StringComparison.Ordinal) ||
+                line.Contains("mResumedActivity", StringComparison.Ordinal))
+            {
+                return line.Trim();
+            }
+        }
+        return string.Empty;
+    }
+
+    public async Task<(double TotalMb, double UsedMb, double SwapUsedMb)> GetGuestMemoryMbAsync(CancellationToken ct = default)
+    {
+        var res = await ShellAsync("cat /proc/meminfo", 3000, ct);
+        if (res.ExitCode != 0 || string.IsNullOrWhiteSpace(res.StdOut))
+        {
+            return (0, 0, 0);
+        }
+
+        long memTotalKb = 0, memAvailableKb = 0, swapTotalKb = 0, swapFreeKb = 0;
+        foreach (var rawLine in res.StdOut.Split('\n'))
+        {
+            var line = rawLine.Trim();
+            if (line.StartsWith("MemTotal:", StringComparison.Ordinal)) memTotalKb = ParseKb(line);
+            else if (line.StartsWith("MemAvailable:", StringComparison.Ordinal)) memAvailableKb = ParseKb(line);
+            else if (line.StartsWith("SwapTotal:", StringComparison.Ordinal)) swapTotalKb = ParseKb(line);
+            else if (line.StartsWith("SwapFree:", StringComparison.Ordinal)) swapFreeKb = ParseKb(line);
+        }
+
+        if (memTotalKb <= 0)
+        {
+            return (0, 0, 0);
+        }
+
+        double totalMb = Math.Round(memTotalKb / 1024.0, 1);
+        double usedMb = Math.Round(Math.Max(0, memTotalKb - memAvailableKb) / 1024.0, 1);
+        double swapUsedMb = Math.Round(Math.Max(0, swapTotalKb - swapFreeKb) / 1024.0, 1);
+        return (totalMb, usedMb, swapUsedMb);
+
+        static long ParseKb(string line)
+        {
+            var colonIdx = line.IndexOf(':');
+            if (colonIdx < 0) return 0;
+            var rest = line[(colonIdx + 1)..].Trim();
+            var spaceIdx = rest.IndexOf(' ');
+            var numStr = spaceIdx > 0 ? rest[..spaceIdx] : rest;
+            return long.TryParse(numStr, out var kb) ? kb : 0;
+        }
     }
 
     private async Task<ProcessResult> ExecuteRawAsync(string arguments, bool includeSerial, int timeoutMs, CancellationToken ct)
@@ -95,5 +148,38 @@ public sealed class AdbClient
         var stdout = await outTask;
         var stderr = await errTask;
         return new ProcessResult(proc.ExitCode, stdout, stderr);
+    }
+
+    public async Task KillIsolatedServerAsync()
+    {
+        try
+        {
+            await RunAsync("kill-server", 3000);
+        }
+        catch { }
+
+        // Only terminate adb.exe if its binary resides strictly inside our isolated EngineDir
+        try
+        {
+            var expectedAdbPath = Path.GetFullPath(_config.AdbExePath);
+            foreach (var proc in Process.GetProcessesByName("adb"))
+            {
+                try
+                {
+                    var modulePath = proc.MainModule?.FileName;
+                    if (!string.IsNullOrEmpty(modulePath) &&
+                        string.Equals(Path.GetFullPath(modulePath), expectedAdbPath, StringComparison.OrdinalIgnoreCase))
+                    {
+                        proc.Kill(entireProcessTree: true);
+                    }
+                }
+                catch { }
+                finally
+                {
+                    proc.Dispose();
+                }
+            }
+        }
+        catch { }
     }
 }

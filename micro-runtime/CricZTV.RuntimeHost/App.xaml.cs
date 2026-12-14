@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Threading;
 using CricZTV.RuntimeCore.Models;
@@ -9,6 +10,10 @@ namespace CricZTV.RuntimeHost;
 
 public partial class App : Application
 {
+    private Mutex? _instanceMutex;
+
+    public static bool IsSmokeTestMode { get; private set; }
+
     public static void WriteHostLog(string message)
     {
         try
@@ -32,15 +37,47 @@ public partial class App : Application
             return;
         }
 
+        IsSmokeTestMode = e.Args.Any(a => a.Equals("--smoke-test", StringComparison.OrdinalIgnoreCase));
+        if (!IsSmokeTestMode)
+        {
+            _instanceMutex = new Mutex(true, @"Local\CricZTVMicroRuntime_SingleInstance", out var createdNew);
+            if (!createdNew)
+            {
+                ActivateExistingWindow();
+                _instanceMutex.Dispose();
+                _instanceMutex = null;
+                Shutdown(0);
+                return;
+            }
+        }
+
         WriteHostLog("App.OnStartup");
         DispatcherUnhandledException += App_DispatcherUnhandledException;
         AppDomain.CurrentDomain.UnhandledException += CurrentDomain_UnhandledException;
         base.OnStartup(e);
     }
 
+    protected override void OnExit(ExitEventArgs e)
+    {
+        _instanceMutex?.Dispose();
+        _instanceMutex = null;
+        base.OnExit(e);
+    }
+
+    private static void ActivateExistingWindow()
+    {
+        var existing = FindWindow(null, "CricZ TV");
+        if (existing != IntPtr.Zero)
+        {
+            ShowWindow(existing, 9 /* SW_RESTORE */);
+            SetForegroundWindow(existing);
+        }
+    }
+
     private static void RunUninstall(string[] args)
     {
         var silent = args.Any(a => a.Equals("--silent", StringComparison.OrdinalIgnoreCase));
+        var keepData = args.Any(a => a.Equals("--keep-data", StringComparison.OrdinalIgnoreCase));
         var installDir = RuntimeConfig.ResolveDefaultRoot();
         for (int i = 0; i < args.Length - 1; i++)
         {
@@ -61,10 +98,15 @@ public partial class App : Application
             if (confirm != MessageBoxResult.Yes) return;
         }
 
-        foreach (var procName in new[] { "adb", "scrcpy", "qemu-system-x86_64-headless", "emulator" })
+        foreach (var procName in new[] { "CricZTV", "adb", "scrcpy", "qemu-system-x86_64-headless", "emulator" })
         {
             foreach (var p in Process.GetProcessesByName(procName))
             {
+                if (p.Id == Environment.ProcessId)
+                {
+                    p.Dispose();
+                    continue;
+                }
                 try
                 {
                     var mod = p.MainModule?.FileName ?? string.Empty;
@@ -75,6 +117,7 @@ public partial class App : Application
                     }
                 }
                 catch { }
+                finally { p.Dispose(); }
             }
         }
 
@@ -88,11 +131,25 @@ public partial class App : Application
 
         if (Directory.Exists(installDir))
         {
-            var cmd = $"/c ping 127.0.0.1 -n 3 > nul & rmdir /s /q \"{installDir}\"";
+            string cmd;
+            if (!keepData)
+            {
+                cmd = $"/c ping 127.0.0.1 -n 5 > nul & rmdir /s /q \"{installDir}\"";
+            }
+            else
+            {
+                // Preserve user Data/, Config/, and Runtime/System/ when --keep-data is requested
+                cmd = $"/c ping 127.0.0.1 -n 5 > nul & " +
+                      $"rmdir /s /q \"{Path.Combine(installDir, "Runtime", "Engine")}\" 2>nul & " +
+                      $"rmdir /s /q \"{Path.Combine(installDir, "Runtime", "Profile")}\" 2>nul & " +
+                      $"rmdir /s /q \"{Path.Combine(installDir, "Application")}\" 2>nul & " +
+                      $"del /f /q \"{Path.Combine(installDir, "CricZTV.exe")}\" 2>nul";
+            }
             Process.Start(new ProcessStartInfo("cmd.exe", cmd)
             {
                 CreateNoWindow = true,
-                UseShellExecute = false
+                UseShellExecute = false,
+                WorkingDirectory = Path.GetTempPath()
             });
         }
     }
@@ -106,4 +163,13 @@ public partial class App : Application
     {
         WriteHostLog($"UnhandledException: {e.ExceptionObject}");
     }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr FindWindow(string? lpClassName, string? lpWindowName);
+
+    [DllImport("user32.dll")]
+    private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(IntPtr hWnd);
 }

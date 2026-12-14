@@ -9,3 +9,5 @@ dist/
 _re_workspace/
 .vs/
 TestResults/
+target/
+Cargo.lock
